@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Снимките от камерата се пишат в cache/images/ и се споделят през FileProvider -->
+    <cache-path name="images" path="images/" />
+</paths>

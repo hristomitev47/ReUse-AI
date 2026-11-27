@@ -1,0 +1,79 @@
+import { useEffect, useState } from 'react'
+import { Ban, BadgeCheck, RotateCcw, Search } from 'lucide-react'
+import { api } from '../api'
+import { ErrorBanner, Spinner, ViewHeader, fmtDate, useLoad } from '../hooks'
+import { Badge, Btn, Td, Th } from '../ui'
+
+interface U {
+  user_id: string; email: string; role: string; status: string; is_verified: boolean; created_at: string
+  display_name: string; city: string; neighborhood: string | null; eco_level: number; kg_saved: number
+}
+
+export default function Users() {
+  const [q, setQ] = useState('')
+  const [debounced, setDebounced] = useState('')
+  const [actionError, setActionError] = useState<string | null>(null)
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(q), 300)
+    return () => clearTimeout(t)
+  }, [q])
+
+  const { data, error, loading, reload } = useLoad(
+    () => api.get<U[]>(`/api/admin/users?q=${encodeURIComponent(debounced)}`),
+    [debounced],
+  )
+
+  async function patch(id: string, body: Record<string, unknown>) {
+    setActionError(null)
+    try {
+      await api.send('PATCH', `/api/admin/users/${id}`, body)
+      await reload()
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : 'Грешка')
+    }
+  }
+
+  return (
+    <div>
+      <ViewHeader title="Потребители и SQL Профили" desc="Редове от таблиците users и profiles. Нови регистрации от телефона се появяват след „Обнови“." onRefresh={reload} loading={loading} />
+      <div className="mb-4 flex items-center gap-2 rounded-xl border border-line bg-card px-3 py-2.5">
+        <Search size={16} className="text-muted" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Търси по име, имейл или град…" className="w-full bg-transparent text-sm outline-none" />
+      </div>
+      {(error || actionError) && <div className="mb-4"><ErrorBanner message={(error ?? actionError)!} onRetry={reload} /></div>}
+      {loading && !data && <Spinner />}
+      {data && (
+        <div className="overflow-x-auto rounded-2xl border border-line bg-card">
+          <table className="w-full min-w-[1000px]">
+            <thead className="border-b border-line bg-surface/70">
+              <tr><Th>Име</Th><Th>Имейл</Th><Th>Град</Th><Th>Ниво</Th><Th>кг</Th><Th>Роля</Th><Th>Статус</Th><Th>Регистриран</Th><Th>Действия</Th></tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {data.length === 0 && <tr><Td className="text-muted">Няма намерени потребители.</Td></tr>}
+              {data.map((u) => (
+                <tr key={u.user_id}>
+                  <Td className="font-semibold">{u.display_name} {u.is_verified && <BadgeCheck size={14} className="ml-1 inline text-sage" />}</Td>
+                  <Td className="text-muted">{u.email}</Td>
+                  <Td>{u.city}{u.neighborhood ? `, ${u.neighborhood}` : ''}</Td>
+                  <Td>{u.eco_level}</Td>
+                  <Td>{u.kg_saved.toString().replace('.', ',')}</Td>
+                  <Td><Badge tone={u.role === 'user' ? 'neutral' : 'clay'}>{u.role}</Badge></Td>
+                  <Td><Badge tone={u.status === 'active' ? 'sage' : 'rose'}>{u.status}</Badge></Td>
+                  <Td className="text-muted">{fmtDate(u.created_at)}</Td>
+                  <Td>
+                    <div className="flex gap-2">
+                      <Btn small icon={BadgeCheck} onClick={() => patch(u.user_id, { is_verified: !u.is_verified })}>{u.is_verified ? 'Махни' : 'Верифицирай'}</Btn>
+                      {u.status === 'active'
+                        ? <Btn small variant="danger" icon={Ban} disabled={u.role === 'admin'} onClick={() => patch(u.user_id, { status: 'suspended', reason: 'Спрян от админ панела' })}>Спри</Btn>
+                        : <Btn small variant="primary" icon={RotateCcw} onClick={() => patch(u.user_id, { status: 'active' })}>Върни</Btn>}
+                    </div>
+                  </Td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  )
+}

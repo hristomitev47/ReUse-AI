@@ -1,0 +1,36 @@
+# Secrets (NEVER push!)
+.env
+.env.*
+!.env.example
+
+# Node / Vite / Electron
+node_modules/
+dist/
+dist-electron/
+out/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Android Studio / Gradle
+mobile-android/.gradle/
+mobile-android/build/
+mobile-android/app/build/
+mobile-android/local.properties
+*.apk
+*.aab
+*.keystore
+*.jks
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+# Local tooling & credentials (must stay on disk, never in Git)
+.tools/
+CREDENTIALS.txt
+backend-python/uploads/*
+!backend-python/uploads/.gitkeep

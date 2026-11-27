@@ -1,0 +1,24 @@
+# PostgreSQL 16 за локална разработка на ReUse AI.
+#   docker compose up -d
+# Данните се пазят във volume "reuse_ai_pgdata". Схемата и началните данни се прилагат от бекенда (init_db.py).
+services:
+  postgres:
+    image: postgres:16
+    container_name: reuse_ai_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: reuse_ai
+      POSTGRES_USER: reuse_ai
+      POSTGRES_PASSWORD: reuse_ai_pass   # само за локална разработка — смени за всичко друго
+    ports:
+      - "127.0.0.1:5432:5432"            # достъпен само от този компютър
+    volumes:
+      - reuse_ai_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reuse_ai -d reuse_ai"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  reuse_ai_pgdata:

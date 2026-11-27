@@ -1,0 +1,102 @@
+ReUse AI — ДНЕВНИК НА НАПРАВЕНОТО
+=================================
+(Файлът се допълва след всяка завършена стъпка. Най-новото е най-долу.)
+
+Правило за Фаза 1: всички бутони, табове, превключватели и полета са статични
+(без логика, API, база данни или работеща навигация). Няма функция „Карта“.
+Палитра: Warm Linen & Forest Sage (#F5F6F0, #FCFDF9, #E8EDE3, #DCE2D5,
+#3B6E52, #C27852, #1F2922, #5B675E).
+
+СТРУКТУРА
+---------
+ReUse AI/
+  src/, public/        — уеб визуален макет (React + Vite + Tailwind)
+  database/schema.sql  — PostgreSQL схема
+  mobile-android/      — Kotlin + Jetpack Compose (визуален макет)
+  admin-electron/      — Electron + React + Tailwind админ панел (визуален макет)
+  PROGRESS.txt         — този файл
+
+ИСТОРИЯ
+-------
+[1] Уеб макет, версия 1 (PC + мобилен изглед, 8 екрана)
+    - Vite + React + TypeScript + Tailwind v4 + lucide-react.
+    - Екрани: Начало, AI Диагноза, Работилница, Подарявам и Търся, Карта,
+      Инвентар, Профил, Настройки. Build без грешки.
+
+[2] Уеб макет, версия 2 (само мобилен изглед)
+    - Премахната Картата (екран, навигация, макет).
+    - 7 телефонни рамки (~386x820) в адаптивна решетка, долна навигация с 5 таба
+      и повдигнат бутон „Сканирай“.
+    - Интегриран Майстор Ежко (public/mascot.png, mix-blend-multiply, резервна
+      иконка при липсващ файл): Начало, AI Диагноза, Работилница, Профил.
+    - Dev сървър: http://localhost:5173/ (npm run dev). Build без грешки.
+
+[3] Фаза 1 — монорепо
+    - database/schema.sql: users, profiles, user_settings, scanned_items,
+      ai_ideas, hub_posts (връзка към ai_ideas), hub_comments,
+      admin_moderation_logs. Не е тествана срещу реален PostgreSQL.
+    - admin-electron/: Electron обвивка (electron/main.ts, preload.ts) + React
+      UI с 6 модула (Табло, Потребители/SQL профили, Модерация на Хъба,
+      Журнал на AI, Настройки, SQL статус и Експорт). Майстор Ежко в страничното
+      меню. `npm run build` минава без TypeScript/Vite грешки.
+      Стартиране: npm start (прозорецът на Electron още не е тестван на ръка).
+    - mobile-android/: Gradle + Kotlin + Compose (Material 3), тема в
+      ui/theme/Color.kt и Theme.kt, 5 екрана (HomePhotoScreen, IdeasScreen,
+      HubScreen, ProfileScreen, SettingsScreen) с @Preview 390x844 и
+      showcase в MainActivity. Ежко копиран в res/drawable/mascot.png.
+      НЕ е компилиран (няма Android SDK/Gradle тук) — липсва Gradle wrapper;
+      отвори в Android Studio за генериране и първи build.
+
+[4] ФАЗА 2 — реална работеща система (кодът е написан; виж „Проверено / НЕ е проверено“)
+    - database/schema.sql: идемпотентна (CREATE ... IF NOT EXISTS), TEXT+CHECK вместо ENUM; нови таблици
+      system_settings, disposal_guidelines, hub_post_likes; users.is_verified.
+    - database/seed.sql: админ + 5 демо потребители, 6 сканирания с AI идеи, 4 публикации в Хъба, коментари,
+      системни настройки и справочник за предаване на отпадъци по градове (bcrypt хешове).
+    - docker-compose.yml: PostgreSQL 16, порт 5432, база reuse_ai.
+    - backend-python/ (FastAPI + SQLAlchemy 2 + Pydantic v2 + bcrypt + PyJWT):
+      auth (register/login/me), scans (analyze през Anthropic/OpenAI/Gemini, my), hub (posts, like, comments),
+      profile, settings, admin (dashboard, users, hub-posts, scans, settings, db-status, export/csv).
+      Сигурност: JWT, require_admin (роля се чете от БД), CORS whitelist, rate limit, проверка на снимки
+      (магически байтове + макс. 8 MB), параметризирани заявки, общ обработчик на грешки, тайни само в .env.
+      Без AI ключ /api/scans/analyze връща 503 с { ai_configured:false, warning, message } — нищо не се измисля.
+    - admin-electron/: вход (admin@reuseai.bg), 6 работещи модула, зареждане/грешки/„Обнови“, CSV експорт.
+    - mobile-android/: Retrofit+OkHttp+kotlinx-serialization+DataStore+Coil; Login/Register -> SQL; 5 таба,
+      камера/галерия, AI диагноза, споделяне в Хъба, лайкове и коментари, редакция на профил, настройки
+      (Дневен лен / Нощен мъх). BASE_URL http://10.0.2.2:8000/ (cleartext само за debug и само към
+      10.0.2.2 / 127.0.0.1). Gradle wrapper генериран.
+    - Скриптове: start-backend.bat, start-admin.bat, start-emulator.bat, start-all.bat.
+
+[5] Поправени .bat скриптове, README, парола за админ, реален тест
+    - Всички .bat са пренаписани само с ASCII текст (кирилицата чупеше cmd), с CRLF краища.
+      start-backend: сам избира PostgreSQL (вече работещ -> Docker -> преносим в .tools\).
+      start-emulator: сам открива AVD/устройство чрез PowerShell, създава липсващ adbkey.pub,
+      прави adb reverse, билд + инсталация + стартиране. Нови: stop-all.bat, install-portable-postgres.bat.
+    - Преносим PostgreSQL 16 (официален EDB архив) е разархивиран в .tools\ (потребител reuse_ai, база reuse_ai).
+    - Нова случайна парола за admin@reuseai.bg — в CREDENTIALS.txt (в .gitignore). seed.sql съдържа само bcrypt хеш.
+    - README.md за целия проект.
+
+ПРОВЕРЕНО
+---------
+  + Бекенд срещу реален PostgreSQL: схема + seed се прилагат; тествани ~30 заявки (вход, регистрация, профил,
+    настройки, хъб feed/филтър/търсене/лайк/коментар, админ табло/потребители/модерация/настройки/db-status/CSV).
+    403 за не-админ, 401 без токен, 415 за не-снимка, 503 без AI ключ — както се очаква.
+  + admin-electron: `npm run build` без грешки; прозорецът се отваря.
+  + mobile-android: `gradlew assembleDebug` — BUILD SUCCESSFUL.
+
+[6] start-emulator.bat вече ползва отделен AVD „ReUseAI_Phone“ (tools\make_avd.ps1), за да не се смесва
+    със старите ти проекти. Първото стартиране на нов AVD отнема ~10 минути.
+
+НЕ Е ПРОВЕРЕНО
+--------------
+  - Реално AI сканиране (няма API ключ в backend-python\.env).
+  - Ръчно кликане през приложението на емулатора (виж забележките в чата).
+
+КАК СЕ СТАРТИРА
+---------------
+  start-all.bat — виж README.md. Входни данни: CREDENTIALS.txt.
+  Нови регистрации от телефона се виждат в админ панела след бутона „Обнови“.
+
+ПРЕДСТОИ
+--------
+- Задай AI ключ и тествай реално сканиране.
+- Фаза 3: HTTPS, смяна на начални пароли, Redis rate limit, публикуване.

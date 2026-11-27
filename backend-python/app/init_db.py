@@ -1,0 +1,45 @@
+"""Идемпотентно прилагане на database/schema.sql и database/seed.sql. Безопасно е да се пуска при всеки старт."""
+import logging
+from pathlib import Path
+
+import psycopg
+from sqlalchemy.exc import OperationalError
+
+from .config import BASE_DIR
+from .db import engine
+
+log = logging.getLogger("reuse_ai.init_db")
+DB_DIR = BASE_DIR.parent / "database"
+
+
+def _run_script(path: Path) -> None:
+    sql = path.read_text(encoding="utf-8")
+    raw = engine.raw_connection()
+    try:
+        with raw.cursor() as cur:
+            cur.execute(sql)  # без параметри -> позволява няколко израза; няма потребителски вход
+        raw.commit()
+    except Exception:
+        raw.rollback()
+        raise
+    finally:
+        raw.close()
+
+
+def init_db(seed: bool = True) -> None:
+    try:
+        _run_script(DB_DIR / "schema.sql")
+        if seed:
+            _run_script(DB_DIR / "seed.sql")
+    except (OperationalError, psycopg.OperationalError) as e:
+        raise RuntimeError(
+            "Няма връзка с PostgreSQL. Провери DATABASE_URL в backend-python/.env и дали базата работи "
+            "(docker compose up -d или локален PostgreSQL)."
+        ) from e
+    log.info("Базата е готова (схема + начални данни).")
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    init_db()
+    print("OK: базата е инициализирана.")

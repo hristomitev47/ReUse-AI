@@ -1,0 +1,164 @@
+"""SQLAlchemy модели — отговарят на database/schema.sql (DDL се прилага от init_db.py)."""
+import uuid
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, Numeric, SmallInteger, String, Text, func
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+def _pk():
+    return mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+
+
+def _fk(target: str, ondelete: str | None = None, primary: bool = False):
+    return mapped_column(UUID(as_uuid=True), ForeignKey(target, ondelete=ondelete), primary_key=primary)
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[uuid.UUID] = _pk()
+    email: Mapped[str] = mapped_column(Text)
+    password_hash: Mapped[str] = mapped_column(Text)
+    role: Mapped[str] = mapped_column(Text, default="user")
+    status: Mapped[str] = mapped_column(Text, default="active")
+    is_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    profile: Mapped["Profile"] = relationship(back_populates="user", uselist=False, cascade="all, delete-orphan")
+    settings: Mapped["UserSettings"] = relationship(back_populates="user", uselist=False, cascade="all, delete-orphan")
+
+
+class Profile(Base):
+    __tablename__ = "profiles"
+    user_id: Mapped[uuid.UUID] = _fk("users.id", "CASCADE", primary=True)
+    display_name: Mapped[str] = mapped_column(String(60))
+    city: Mapped[str] = mapped_column(String(80), default="София")
+    neighborhood: Mapped[str | None] = mapped_column(String(80))
+    bio: Mapped[str | None] = mapped_column(String(280))
+    avatar_url: Mapped[str | None] = mapped_column(Text)
+    tools: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
+    skills: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
+    eco_level: Mapped[int] = mapped_column(SmallInteger, default=1)
+    eco_points: Mapped[int] = mapped_column(Integer, default=0)
+    kg_saved: Mapped[Decimal] = mapped_column(Numeric(8, 2), default=0)
+    co2_saved_kg: Mapped[Decimal] = mapped_column(Numeric(8, 2), default=0)
+    eur_saved: Mapped[Decimal] = mapped_column(Numeric(8, 2), default=0)
+    streak_days: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    user: Mapped[User] = relationship(back_populates="profile")
+
+
+class UserSettings(Base):
+    __tablename__ = "user_settings"
+    user_id: Mapped[uuid.UUID] = _fk("users.id", "CASCADE", primary=True)
+    theme: Mapped[str] = mapped_column(Text, default="warm_linen")
+    auto_dark_in_evening: Mapped[bool] = mapped_column(Boolean, default=True)
+    larger_text: Mapped[bool] = mapped_column(Boolean, default=False)
+    notify_hub_activity: Mapped[bool] = mapped_column(Boolean, default=True)
+    notify_new_ideas: Mapped[bool] = mapped_column(Boolean, default=True)
+    profile_public: Mapped[bool] = mapped_column(Boolean, default=True)
+    show_city_in_posts: Mapped[bool] = mapped_column(Boolean, default=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    user: Mapped[User] = relationship(back_populates="settings")
+
+
+class ScannedItem(Base):
+    __tablename__ = "scanned_items"
+    id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = _fk("users.id", "CASCADE")
+    photo_url: Mapped[str | None] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(String(120))
+    category: Mapped[str] = mapped_column(Text, default="other")
+    materials: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
+    repairability: Mapped[int | None] = mapped_column(SmallInteger)
+    safety_flags: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
+    disposal_tip: Mapped[str | None] = mapped_column(Text)
+    ai_summary: Mapped[str | None] = mapped_column(Text)
+    ai_model: Mapped[str | None] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    user: Mapped[User] = relationship()
+    ideas: Mapped[list["AiIdea"]] = relationship(
+        back_populates="scan", cascade="all, delete-orphan", order_by="AiIdea.created_at"
+    )
+
+
+class AiIdea(Base):
+    __tablename__ = "ai_ideas"
+    id: Mapped[uuid.UUID] = _pk()
+    scanned_item_id: Mapped[uuid.UUID] = _fk("scanned_items.id", "CASCADE")
+    kind: Mapped[str] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(String(140))
+    description: Mapped[str | None] = mapped_column(Text)
+    steps: Mapped[list] = mapped_column(JSONB, default=list)
+    required_tools: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
+    difficulty: Mapped[str] = mapped_column(Text, default="easy")
+    est_minutes: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    scan: Mapped[ScannedItem] = relationship(back_populates="ideas")
+
+
+class HubPost(Base):
+    __tablename__ = "hub_posts"
+    id: Mapped[uuid.UUID] = _pk()
+    author_id: Mapped[uuid.UUID] = _fk("users.id", "CASCADE")
+    ai_idea_id: Mapped[uuid.UUID] = _fk("ai_ideas.id", "CASCADE")
+    caption: Mapped[str | None] = mapped_column(String(500))
+    category: Mapped[str] = mapped_column(Text, default="other")
+    status: Mapped[str] = mapped_column(Text, default="pending")
+    likes_count: Mapped[int] = mapped_column(Integer, default=0)
+    comments_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    author: Mapped[User] = relationship()
+    idea: Mapped[AiIdea] = relationship()
+
+
+class HubPostLike(Base):
+    __tablename__ = "hub_post_likes"
+    post_id: Mapped[uuid.UUID] = _fk("hub_posts.id", "CASCADE", primary=True)
+    user_id: Mapped[uuid.UUID] = _fk("users.id", "CASCADE", primary=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class HubComment(Base):
+    __tablename__ = "hub_comments"
+    id: Mapped[uuid.UUID] = _pk()
+    post_id: Mapped[uuid.UUID] = _fk("hub_posts.id", "CASCADE")
+    author_id: Mapped[uuid.UUID] = _fk("users.id", "CASCADE")
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("hub_comments.id", ondelete="CASCADE"))
+    body: Mapped[str] = mapped_column(String(1000))
+    is_removed: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    author: Mapped[User] = relationship()
+
+
+class AdminModerationLog(Base):
+    __tablename__ = "admin_moderation_logs"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    admin_id: Mapped[uuid.UUID] = _fk("users.id")
+    action: Mapped[str] = mapped_column(Text)
+    target_post_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("hub_posts.id", ondelete="SET NULL"))
+    target_comment_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("hub_comments.id", ondelete="SET NULL"))
+    target_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+    reason: Mapped[str | None] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SystemSetting(Base):
+    __tablename__ = "system_settings"
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    value: Mapped[object] = mapped_column(JSONB)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DisposalGuideline(Base):
+    __tablename__ = "disposal_guidelines"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    city: Mapped[str] = mapped_column(Text)
+    material: Mapped[str] = mapped_column(Text)
+    guidance: Mapped[str] = mapped_column(Text)

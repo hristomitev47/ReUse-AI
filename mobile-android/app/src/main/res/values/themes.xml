@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.ReUseAI" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F5F6F0</item>
+        <item name="android:statusBarColor">#F5F6F0</item>
+        <item name="android:navigationBarColor">#FCFDF9</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>
