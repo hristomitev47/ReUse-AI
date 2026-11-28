@@ -151,8 +151,11 @@ def analyze(
     return item
 
 
-@router.get("/{scan_id}/image")
-@router.get("/{scan_id}/photo", include_in_schema=False)  # адреси отпреди преименуването
+_image_limits = [Depends(ip_limit("media", "rate_media_per_min", 60)), Depends(user_limit("media", "rate_media_per_min", 60))]
+
+
+@router.get("/{scan_id}/image", dependencies=_image_limits)
+@router.get("/{scan_id}/photo", include_in_schema=False, dependencies=_image_limits)  # адреси отпреди преименуването
 def scan_photo(scan_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Декриптира в паметта. Само собственикът или администратор; за всички други снимката „не съществува“."""
     item = db.get(ScannedItem, scan_id)

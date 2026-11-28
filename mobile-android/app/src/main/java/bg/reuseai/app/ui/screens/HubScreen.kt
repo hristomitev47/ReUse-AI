@@ -78,6 +78,8 @@ fun HubScreen(
     commentSending: Boolean,
     commentsError: String?,
     onReloadComments: (String) -> Unit,
+    hasOlderComments: Boolean,
+    onOlderComments: (String) -> Unit,
     query: String,
     onSearch: (String) -> Unit,
 ) {
@@ -150,6 +152,9 @@ fun HubScreen(
                         if (commentsError != null) ErrorState(commentsError, { onReloadComments(p.id) })
                         if (!commentsLoading && commentsError == null && comments.isEmpty()) {
                             Text("Още няма коментари. Бъди първият!", fontSize = 12.sp, color = TextMuted)
+                        }
+                        if (hasOlderComments && !commentsLoading) {
+                            ReButton("Покажи по-стари коментари", onClick = { onOlderComments(p.id) }, filled = false)
                         }
                         comments.forEach { c ->
                             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Linen).padding(10.dp)) {

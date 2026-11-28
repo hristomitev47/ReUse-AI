@@ -24,7 +24,7 @@ def get_profile(user: User = Depends(get_current_user), db: Session = Depends(ge
     return profile_out(db, user)
 
 
-@router.put("/profile", response_model=ProfileOut)
+@router.put("/profile", response_model=ProfileOut, dependencies=[Depends(user_limit("profile", "rate_write_per_min", 60))])
 def update_profile(body: ProfileUpdate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     for field, value in body.model_dump(exclude_unset=True).items():
         if value is not None:  # null означава "без промяна"; "" изчиства bio
@@ -43,7 +43,7 @@ def get_settings_(user: User = Depends(get_current_user)):
     )
 
 
-@router.put("/settings", response_model=SettingsOut)
+@router.put("/settings", response_model=SettingsOut, dependencies=[Depends(user_limit("profile", "rate_write_per_min", 60))])
 def update_settings(body: SettingsUpdate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if user.settings is None:
         user.settings = UserSettings()

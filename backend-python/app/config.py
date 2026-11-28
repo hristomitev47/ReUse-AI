@@ -101,6 +101,7 @@ class Settings(BaseSettings):
     max_codes_per_hour: int = 5
     rate_verify_per_min: int = 10
     rate_public_per_min: int = 60
+    rate_media_per_min: int = 300  # снимки и /health
     rate_admin_request_per_hour: int = 3
     max_admin_request_emails_per_day: int = 30
 

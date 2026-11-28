@@ -1,4 +1,5 @@
 import uuid
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from sqlalchemy import delete, func, or_, select, update
@@ -18,7 +19,7 @@ from ..schemas import Category, CommentCreate, CommentOut, PostCreate, PostOut
 from ..serializers import liked_post_ids, post_out, public_author
 
 router = APIRouter(prefix="/api/hub", tags=["hub"])
-MAX_COMMENTS = 200  # най-новите; пази отговора ограничен
+_DUPLICATE_COMMENT = timedelta(seconds=10)  # двойно изпращане на същия коментар
 
 _feed_limits = [Depends(ip_limit("feed", "rate_feed_per_min", 60)), Depends(user_limit("feed", "rate_feed_per_min", 60))]
 _post_limits = [Depends(ip_limit("post", "rate_write_per_min", 60)), Depends(user_limit("post", "rate_post_per_min", 60))]
@@ -118,24 +119,34 @@ def toggle_like(post_id: uuid.UUID, user: User = Depends(get_current_user), db: 
     return {"liked": not removed, "likes_count": count}
 
 
-@router.get("/posts/{post_id}/comments", response_model=list[CommentOut], dependencies=_feed_limits)
-def list_comments(post_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+@router.get("/posts/{post_id}/comments", response_model=Page[CommentOut], dependencies=_feed_limits)
+def list_comments(post_id: uuid.UUID, paging: PageParams = Depends(page_params), user: User = Depends(get_current_user),
+                  db: Session = Depends(get_db)):
+    """Страница 1 са най-новите; вътре в страницата редът е хронологичен."""
     _load_post(db, post_id, user)
+    visible = (HubComment.post_id == post_id, HubComment.is_removed.is_(False))
+    total = db.scalar(select(func.count()).select_from(HubComment).where(*visible)) or 0
     rows = db.scalars(
         select(HubComment)
         .options(joinedload(HubComment.author).joinedload(User.profile), joinedload(HubComment.author).joinedload(User.settings))
-        .where(HubComment.post_id == post_id, HubComment.is_removed.is_(False))
-        .order_by(HubComment.created_at.desc()).limit(MAX_COMMENTS)
+        .where(*visible).order_by(HubComment.created_at.desc(), HubComment.id).limit(paging.limit).offset(paging.offset)
     ).unique().all()
-    return [
+    return page_dict([
         CommentOut(id=c.id, author_name=public_author(c.author, user.id)[0], body=c.body, created_at=c.created_at)
         for c in reversed(rows)
-    ]
+    ], total, paging)
 
 
 @router.post("/posts/{post_id}/comments", response_model=CommentOut, status_code=201, dependencies=_write_limits)
 def add_comment(post_id: uuid.UUID, body: CommentCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    _load_post(db, post_id, user, lock=True)
+    _load_post(db, post_id, user, lock=True)  # ключалката сериализира паралелните изпращания
+    repeated = db.scalar(select(HubComment).where(
+        HubComment.post_id == post_id, HubComment.author_id == user.id, HubComment.body == body.body,
+        HubComment.is_removed.is_(False), HubComment.created_at > func.clock_timestamp() - _DUPLICATE_COMMENT,
+    ).limit(1))
+    if repeated:
+        db.commit()
+        return CommentOut(id=repeated.id, author_name=user.profile.display_name, body=repeated.body, created_at=repeated.created_at)
     c = HubComment(post_id=post_id, author_id=user.id, body=body.body)
     db.add(c)
     db.flush()

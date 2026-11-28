@@ -1,7 +1,7 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -15,6 +15,7 @@ from .config import get_settings
 from .db import engine
 from .init_db import init_db
 from .middleware import BodyLimitMiddleware, SecurityHeadersMiddleware, security_headers
+from .ratelimit import ip_limit
 from .routers import admin, auth, hub, media, profile, public, scans
 
 log = logging.getLogger("reuse_ai")
@@ -78,7 +79,7 @@ async def unhandled(request: Request, exc: Exception):
                         headers=security_headers(request.url.path))
 
 
-@app.get("/health")
+@app.get("/health", dependencies=[Depends(ip_limit("health", "rate_media_per_min", 60))])
 def health_with_database():
     """За Render и мониторинг: 200 само ако и базата отговаря."""
     try:

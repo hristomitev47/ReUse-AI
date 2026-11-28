@@ -115,6 +115,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var commentsLoading by mutableStateOf(false); private set
     var commentsError by mutableStateOf<String?>(null); private set
     private var commentsJob: Job? = null
+    private var commentsPage = 0
+    var commentsHasOlder by mutableStateOf(false); private set
     var likingIds by mutableStateOf<Set<String>>(emptySet()); private set
     var commentSending by mutableStateOf(false); private set
 
@@ -399,10 +401,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun loadComments(postId: String) {
         commentsJob?.cancel()
         comments = emptyList()
+        commentsPage = 0
+        commentsHasOlder = false
+        fetchComments(postId, 1)
+    }
+
+    fun loadOlderComments(postId: String) {
+        if (commentsHasOlder && !commentsLoading) fetchComments(postId, commentsPage + 1)
+    }
+
+    private fun fetchComments(postId: String, page: Int) {
         commentsError = null
         commentsLoading = true
         commentsJob = viewModelScope.launch {
-            call { Net.api.comments(postId) }.onSuccess { comments = it }.onFailure { commentsError = msg(it) }
+            call { Net.api.comments(postId, page, PAGE_SIZE) }.onSuccess { result ->
+                comments = appendPage(result.items, comments) { it.id } // по-старите отпред
+                commentsPage = result.page
+                commentsHasOlder = result.hasNext
+            }.onFailure { commentsError = msg(it) }
             commentsLoading = false
         }
     }

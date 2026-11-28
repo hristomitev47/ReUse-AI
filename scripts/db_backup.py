@@ -16,7 +16,7 @@ import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend-python" / "scripts"))
@@ -67,6 +67,10 @@ def _connection(url: str) -> tuple[list[str], dict[str, str], str]:
     env = dict(os.environ, PGCLIENTENCODING="UTF8", PGCONNECT_TIMEOUT="10")
     if parts.password:
         env["PGPASSWORD"] = unquote(parts.password)
+    query = parse_qs(parts.query)
+    for key, variable in (("sslmode", "PGSSLMODE"), ("channel_binding", "PGCHANNELBINDING")):  # облачна база (Neon)
+        if query.get(key):
+            env[variable] = query[key][0]
     return args, env, db
 
 

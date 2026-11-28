@@ -57,7 +57,8 @@ interface ApiService {
     ): PageDto<PostDto>
     @POST("api/hub/posts") suspend fun createPost(@Header("Idempotency-Key") key: String, @Body body: PostCreate): PostDto
     @POST("api/hub/posts/{id}/like") suspend fun like(@Path("id") id: String): LikeDto
-    @GET("api/hub/posts/{id}/comments") suspend fun comments(@Path("id") id: String): List<CommentDto>
+    @GET("api/hub/posts/{id}/comments")
+    suspend fun comments(@Path("id") id: String, @Query("page") page: Int, @Query("limit") limit: Int): PageDto<CommentDto>
     @POST("api/hub/posts/{id}/comments") suspend fun addComment(@Path("id") id: String, @Body body: CommentCreate): CommentDto
 
     @GET("api/profile") suspend fun profile(): ProfileDto

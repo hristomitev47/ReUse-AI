@@ -10,4 +10,4 @@ COPY database database
 RUN useradd --create-home app && mkdir -p backend-python/uploads && chown -R app backend-python/uploads
 USER app
 WORKDIR /srv/backend-python
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --no-proxy-headers --no-server-header --ws none --http h11 --limit-concurrency 64 --timeout-keep-alive 5"]
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --no-proxy-headers --no-server-header --ws none --http h11 --limit-concurrency 64 --backlog 128 --timeout-keep-alive 5 --timeout-graceful-shutdown 30 --h11-max-incomplete-event-size 16384"]

@@ -63,7 +63,7 @@ def test_privacy_settings_are_enforced_for_other_users(client, make_user, scan):
     def seen_by(account):
         items = client.get("/api/hub/posts", params={"limit": 50}, headers=account.headers).json()["items"]
         card = next(p for p in items if p["id"] == post["id"])
-        comment = client.get(f"/api/hub/posts/{post['id']}/comments", headers=account.headers).json()[0]
+        comment = client.get(f"/api/hub/posts/{post['id']}/comments", headers=account.headers).json()["items"][0]
         return card["author_name"], card["author_city"], comment["author_name"]
 
     assert seen_by(viewer) == ("Милена Тайна", "Варна", "Милена Тайна")

@@ -33,7 +33,14 @@ def ensure_admin() -> None:
         if password and not db.scalar(select(User.id).where(User.role == "admin").limit(1)):
             if len(password) < 12:
                 log.error("ADMIN_BOOTSTRAP_PASSWORD трябва да е поне 12 знака — администратор не е създаден.")
-            elif not _by_email(db, target):
+                return
+            existing = _by_email(db, target)
+            # Непотвърдена регистрация с адреса на администратора (някой друг я е започнал) не бива да блокира.
+            if existing and existing.role == "user" and not existing.email_verified and existing.last_login_at is None:
+                db.delete(existing)
+                db.commit()
+                existing = None
+            if existing is None:
                 admin = User(email=target, password_hash=hash_password(password), role="admin", email_verified=True)
                 admin.profile = Profile(display_name="Администратор ReUse", city="", tools=[], skills=[])
                 admin.settings = UserSettings()
