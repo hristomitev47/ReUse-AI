@@ -1,20 +1,17 @@
-import { useState } from 'react'
 import { Download, Server } from 'lucide-react'
 import { api } from '../api'
-import { ErrorBanner, Spinner, ViewHeader, useLoad } from '../hooks'
+import { EmptyState, ErrorBanner, Spinner, ViewHeader, useAction, useLoad } from '../hooks'
 import { Badge, Btn, Card, Td, Th } from '../ui'
 
 interface St { version: string; tables: { table: string; rows: number }[] }
 
 export default function DbStatus() {
   const { data, error, loading, reload } = useLoad(() => api.get<St>('/api/admin/db-status'))
-  const [busy, setBusy] = useState(false)
-  const [exportError, setExportError] = useState<string | null>(null)
+  const action = useAction()
+  const busy = action.busy.has('export')
 
-  async function exportCsv() {
-    setBusy(true)
-    setExportError(null)
-    try {
+  const exportCsv = () =>
+    action.run('export', async () => {
       const blob = await api.blob('/api/admin/export/csv')
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
@@ -22,19 +19,15 @@ export default function DbStatus() {
       a.download = `reuse-ai-export-${new Date().toISOString().slice(0, 10)}.csv`
       a.click()
       URL.revokeObjectURL(url)
-    } catch (e) {
-      setExportError(e instanceof Error ? e.message : 'Експортът не успя')
-    } finally {
-      setBusy(false)
-    }
-  }
+    })
 
   return (
     <div>
       <ViewHeader title="SQL Статус и Експорт" desc="Брой редове по таблици и CSV експорт на профили и статистика на Хъба." onRefresh={reload} loading={loading} />
-      {(error || exportError) && <div className="mb-4"><ErrorBanner message={(error ?? exportError)!} onRetry={reload} /></div>}
+      {(error || action.error) && <div className="mb-4"><ErrorBanner message={(error ?? action.error)!} onRetry={error ? reload : exportCsv} /></div>}
       {loading && !data && <Spinner />}
-      {data && (
+      {data && data.tables.length === 0 && <EmptyState title="Няма таблици" hint="Стартирай бекенда, за да се приложи database/schema.sql." />}
+      {data && data.tables.length > 0 && (
         <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
           <Card className="p-0">
             <table className="w-full">

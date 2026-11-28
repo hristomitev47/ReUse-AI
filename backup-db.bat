@@ -1,0 +1,15 @@
+@echo off
+rem ============================================================
+rem  ReUse AI - timestamped PostgreSQL backup into backups\ (pg_dump)
+rem  Uses .tools\pgsql\bin or a system PostgreSQL. PostgreSQL must be running.
+rem  Backups contain personal data and password hashes - keep them private.
+rem  Uploaded photos (backend-python\uploads) are NOT included - copy them separately.
+rem ============================================================
+setlocal
+cd /d "%~dp0"
+set "PY=%~dp0backend-python\.venv\Scripts\python.exe"
+if not exist "%PY%" set "PY=python"
+"%PY%" "%~dp0tools\db_backup.py" backup
+set "RC=%errorlevel%"
+if not defined NOPAUSE pause
+exit /b %RC%

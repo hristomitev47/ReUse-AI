@@ -75,15 +75,14 @@ fun ProfileScreen(
     profile: ProfileDto,
     busy: Boolean,
     message: String?,
-    onSave: (ProfileUpdate) -> Unit,
+    onSave: (ProfileUpdate, () -> Unit) -> Unit,
     onSettings: () -> Unit,
     onLogout: () -> Unit,
+    account: AccountActions,
 ) {
     var editing by remember { mutableStateOf(false) }
     var name by remember(profile) { mutableStateOf(profile.displayName) }
     var city by remember(profile) { mutableStateOf(profile.city) }
-    var hood by remember(profile) { mutableStateOf(profile.neighborhood.orEmpty()) }
-    var bio by remember(profile) { mutableStateOf(profile.bio.orEmpty()) }
     var tools by remember(profile) { mutableStateOf(profile.tools) }
 
     ScreenScaffold {
@@ -100,11 +99,10 @@ fun ProfileScreen(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.LocationOn, null, tint = TextMuted, modifier = Modifier.size(14.dp))
-                    Text(listOfNotNull(profile.city, profile.neighborhood).joinToString(", "), fontSize = 13.sp, color = TextMuted)
+                    Text(profile.city.ifEmpty { "Градът не е посочен" }, fontSize = 13.sp, color = TextMuted)
                 }
             }
         }
-        if (!profile.bio.isNullOrBlank()) Text(profile.bio, fontSize = 13.sp, color = TextMuted)
         if (message != null) ErrorBox(message)
 
         ReCard(container = SageSoft) {
@@ -144,21 +142,20 @@ fun ProfileScreen(
             ReButton("Редактирай профила", onClick = { editing = true }, filled = false)
         } else {
             SectionTitle("Редакция на профила")
-            ReField(name, { name = it.take(60) }, "Име")
+            ReField(name, { name = it.take(52) }, "Име")
             SectionTitle("Град")
             CityDropdown(city, { city = it })
-            ReField(hood, { hood = it.take(80) }, "Квартал (напр. ж.к. Лозенец)")
-            ReField(bio, { bio = it.take(280) }, "За мен", singleLine = false)
             SectionTitle("Инструменти у дома")
             ToolChips(tools) { t -> tools = if (t in tools) tools - t else tools + t }
             ReButton("Запази", onClick = {
-                onSave(ProfileUpdate(displayName = name.trim(), city = city, neighborhood = hood.trim(), bio = bio.trim(), tools = tools))
-                editing = false
+                // Редакторът се затваря чак след успешен запис; при грешка въведеното остава.
+                onSave(ProfileUpdate(displayName = name.trim(), city = city, tools = tools)) { editing = false }
             }, enabled = name.trim().length >= 2, loading = busy)
             ReButton("Отказ", onClick = { editing = false }, filled = false)
         }
 
         ReButton("Настройки и комфорт за очите", onClick = onSettings, filled = false)
+        AccountDataSection(account)
         ReButton("Изход", onClick = onLogout, clay = true)
     }
 }

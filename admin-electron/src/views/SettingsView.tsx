@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Plus, Save, X } from 'lucide-react'
 import { api } from '../api'
-import { ErrorBanner, Spinner, ViewHeader, useLoad } from '../hooks'
+import { EmptyState, ErrorBanner, Spinner, ViewHeader, useAction, useLoad } from '../hooks'
 import { Badge, Btn, Card, Toggle } from '../ui'
 
 interface Cat { id: string; name: string }
@@ -13,38 +13,35 @@ export default function SettingsView() {
   const { data, error, loading, reload } = useLoad(() => api.get<Cfg>('/api/admin/settings'))
   const [cfg, setCfg] = useState<Cfg | null>(null)
   const [newCity, setNewCity] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const action = useAction()
+  const saving = action.busy.has('save')
+  const [saved, setSaved] = useState(false)
 
   useEffect(() => { if (data) setCfg(structuredClone(data)) }, [data])
 
-  async function save() {
-    if (!cfg) return
-    setSaving(true)
-    setMsg(null)
-    try {
+  const save = () =>
+    action.run('save', async () => {
+      if (!cfg) return
+      setSaved(false)
       await api.send('PUT', '/api/admin/settings', { item_categories: cfg.item_categories, safety_rules: cfg.safety_rules, cities: cfg.cities })
-      setMsg({ ok: true, text: 'Записано в SQL.' })
+      setSaved(true)
       await reload()
-    } catch (e) {
-      setMsg({ ok: false, text: e instanceof Error ? e.message : 'Грешка при запис' })
-    } finally {
-      setSaving(false)
-    }
-  }
+    })
 
   return (
     <div>
       <ViewHeader title="Настройки на системата" desc="Редактируема конфигурация от таблица system_settings." onRefresh={reload} loading={loading}
-        extra={<Btn variant="primary" icon={Save} onClick={save} disabled={saving || !cfg}>Запази</Btn>} />
+        extra={<Btn variant="primary" icon={Save} onClick={save} disabled={saving || !cfg}>{saving ? 'Записване…' : 'Запази'}</Btn>} />
       {error && <ErrorBanner message={error} onRetry={reload} />}
-      {msg && <div className="mb-4">{msg.ok ? <p className="rounded-xl bg-sage-soft p-3 text-sm text-sage">{msg.text}</p> : <ErrorBanner message={msg.text} />}</div>}
+      {action.error && <div className="mb-4"><ErrorBanner message={action.error} onRetry={save} /></div>}
+      {saved && !action.error && <p className="mb-4 rounded-xl bg-sage-soft p-3 text-sm text-sage">Записано в SQL.</p>}
       {loading && !cfg && <Spinner />}
       {cfg && (
         <div className="space-y-4">
           <div className="grid gap-4 lg:grid-cols-3">
             <Card>
               <h3 className="mb-3 text-sm font-bold">Категории вещи</h3>
+              {cfg.item_categories.length === 0 && <EmptyState title="Няма категории" hint="Началните категории идват от database/seed.sql." />}
               <ul className="space-y-2">
                 {cfg.item_categories.map((c, i) => (
                   <li key={c.id} className="flex items-center gap-2">
@@ -57,6 +54,7 @@ export default function SettingsView() {
             </Card>
             <Card>
               <h3 className="mb-3 text-sm font-bold">Правила за безопасност</h3>
+              {cfg.safety_rules.length === 0 && <EmptyState title="Няма правила" hint="Началните правила идват от database/seed.sql." />}
               <ul className="space-y-3 text-sm">
                 {cfg.safety_rules.map((r, i) => (
                   <li key={r.id} className="flex items-center justify-between gap-3">
@@ -68,6 +66,7 @@ export default function SettingsView() {
             </Card>
             <Card>
               <h3 className="mb-3 text-sm font-bold">Градове в България</h3>
+              {cfg.cities.length === 0 && <EmptyState title="Няма градове" hint="Добави първия град от полето по-долу и натисни „Запази“." />}
               <div className="flex flex-wrap gap-1.5">
                 {cfg.cities.map((c) => (
                   <Badge key={c} tone="neutral">{c}
@@ -84,6 +83,7 @@ export default function SettingsView() {
           </div>
           <Card>
             <h3 className="mb-3 text-sm font-bold">Правила за предаване по градове <span className="font-normal text-muted">(само за четене)</span></h3>
+            {cfg.disposal_guidelines.length === 0 && <EmptyState title="Няма правила за предаване" hint="Справочникът се зарежда от database/seed.sql." />}
             <ul className="divide-y divide-line text-sm">
               {cfg.disposal_guidelines.map((g) => (
                 <li key={`${g.city}-${g.material}`} className="grid gap-1 py-2.5 md:grid-cols-[140px_200px_1fr]">

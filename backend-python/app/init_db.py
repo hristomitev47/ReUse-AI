@@ -5,7 +5,7 @@ from pathlib import Path
 import psycopg
 from sqlalchemy.exc import OperationalError
 
-from .config import BASE_DIR
+from .config import BASE_DIR, get_settings
 from .db import engine
 
 log = logging.getLogger("reuse_ai.init_db")
@@ -26,10 +26,18 @@ def _run_script(path: Path) -> None:
         raw.close()
 
 
-def init_db(seed: bool = True) -> None:
+def _is_empty() -> bool:
+    with engine.connect() as con:
+        return not con.exec_driver_sql("SELECT EXISTS (SELECT 1 FROM users)").scalar_one()
+
+
+def init_db(seed: bool | None = None) -> None:
+    if seed is None:  # демо акаунтите са с общи пароли — никога в production
+        seed = get_settings().app_env != "production"
     try:
         _run_script(DB_DIR / "schema.sql")
-        if seed:
+        # Само в празна база: изтрит профил не бива да "възкръсва" при следващ старт.
+        if seed and _is_empty():
             _run_script(DB_DIR / "seed.sql")
     except (OperationalError, psycopg.OperationalError) as e:
         raise RuntimeError(

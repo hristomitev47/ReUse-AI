@@ -1,0 +1,206 @@
+"""Имейли през SMTP с TLS (по подразбиране Gmail: reuseai.project@gmail.com).
+
+* Паролата идва само от SMTP_PASSWORD (средата / .env) и никога не се записва в лог.
+* Изпращането става във фонова задача, след HTTP отговора.
+* Без SMTP_PASSWORD (или към демо домейн) НИЩО не се изпраща. Тогава, както и при неуспешно изпращане,
+  САМО в development кодът се изписва в конзолата. В production код никога не се логва и не се връща от API-то.
+* Всеки потребителски текст в HTML минава през html.escape (без шаблонен енджин).
+"""
+import html
+import logging
+import smtplib
+import ssl
+from dataclasses import dataclass
+from email.message import EmailMessage
+from email.utils import formatdate, make_msgid, parseaddr
+
+from . import unsubscribe
+from .config import get_settings
+
+log = logging.getLogger("reuse_ai.email")
+_TIMEOUT = 20
+
+
+@dataclass(frozen=True)
+class Mail:
+    to: str
+    subject: str
+    text: str
+    html: str
+    kind: str
+    dev_code: str | None = None  # само за конзолата в development
+    reply_to: str | None = None
+    unsubscribe_url: str | None = None
+
+
+def _mask(address: str) -> str:
+    name, _, domain = address.partition("@")
+    return f"{name[:2]}***@{domain}"
+
+
+def build_message(mail: Mail) -> EmailMessage:
+    msg = EmailMessage()  # отхвърля нов ред в заглавка (header injection)
+    msg["From"] = get_settings().email_from
+    msg["To"] = mail.to
+    msg["Subject"] = mail.subject
+    msg["Date"] = formatdate(localtime=True)
+    msg["Message-ID"] = make_msgid(domain=parseaddr(get_settings().email_from)[1].rpartition("@")[2] or None)
+    if mail.reply_to:
+        msg["Reply-To"] = mail.reply_to
+    if mail.unsubscribe_url:
+        msg["List-Unsubscribe"] = f"<{mail.unsubscribe_url}>"
+        msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
+    msg.set_content(mail.text)
+    msg.add_alternative(mail.html, subtype="html")
+    return msg
+
+
+def _smtp_send(msg: EmailMessage) -> None:
+    s = get_settings()
+    context = ssl.create_default_context()  # проверява сертификата и името на сървъра
+    if s.smtp_port == 465:
+        with smtplib.SMTP_SSL(s.smtp_host, s.smtp_port, timeout=_TIMEOUT, context=context) as smtp:
+            smtp.login(s.smtp_user, s.smtp_secret)
+            smtp.send_message(msg)
+        return
+    with smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=_TIMEOUT) as smtp:
+        smtp.starttls(context=context)  # ако сървърът не поддържа TLS -> грешка, не изпращаме открито
+        smtp.login(s.smtp_user, s.smtp_secret)
+        smtp.send_message(msg)
+
+
+def dispatch(mail: Mail) -> bool:
+    """Връща True само ако SMTP сървърът е приел писмото. Никога не вдига изключение (фонова задача)."""
+    s = get_settings()
+    local_only = mail.to.rpartition("@")[2].lower() in s.local_only_domains
+    if not s.smtp_secret or local_only:
+        reason = "демо домейн" if local_only else "няма SMTP_PASSWORD"
+        if s.app_env == "development" and mail.dev_code:
+            log.warning("[DEV] Код за %s (%s): %s  — не е изпратен имейл (%s).", mail.to, mail.kind, mail.dev_code, reason)
+        else:
+            log.warning("Имейл '%s' до %s не е изпратен (%s).", mail.kind, _mask(mail.to), reason)
+        return False
+    try:
+        _smtp_send(build_message(mail))
+    except (OSError, smtplib.SMTPException, ValueError) as e:
+        code = getattr(e, "smtp_code", None)
+        log.error("Имейл '%s' до %s се провали: %s %s", mail.kind, _mask(mail.to), type(e).__name__, code or "")
+        # Само в development: грешна SMTP настройка не бива да заключва локалния вход.
+        if s.app_env == "development" and mail.dev_code:
+            log.warning("[DEV] Код за %s (%s): %s  — изпращането се провали, провери SMTP_PASSWORD "
+                        "(за Gmail е нужна 16-знакова парола за приложения).", mail.to, mail.kind, mail.dev_code)
+        return False
+    log.info("Имейл '%s' изпратен до %s.", mail.kind, _mask(mail.to))
+    return True
+
+
+# ---------------------------------------------------------------- съдържание
+def _layout(title: str, paragraphs: list[str], code: str | None = None, footer_link: tuple[str, str] | None = None) -> tuple[str, str]:
+    """Връща (обикновен текст, HTML). Всички стойности се екранират."""
+    contact = get_settings().admin_contact_email
+    text = [title, "", *paragraphs]
+    body = [f'<h1 style="margin:0 0 16px;font-size:20px;color:#1F2922">{html.escape(title)}</h1>']
+    body += [f'<p style="margin:0 0 12px;white-space:pre-line">{html.escape(p)}</p>' for p in paragraphs]
+    if code:
+        text += ["", f"Код: {code}"]
+        body.append('<p style="margin:20px 0;font-size:32px;letter-spacing:8px;font-weight:700;color:#3B6E52;'
+                    f'background:#E8EDE3;border-radius:12px;padding:16px;text-align:center">{html.escape(code)}</p>')
+    text += ["", f"ReUse AI · {contact}"]
+    footer = f"ReUse AI · {html.escape(contact)}"
+    if footer_link:
+        label, url = footer_link
+        text.append(f"{label}: {url}")
+        footer += f' · <a href="{html.escape(url, quote=True)}" style="color:#C27852">{html.escape(label)}</a>'
+    page = (
+        '<!doctype html><html lang="bg"><body style="margin:0;background:#F5F6F0;padding:24px;'
+        'font-family:Arial,sans-serif;color:#1F2922;line-height:1.5">'
+        '<div style="max-width:520px;margin:0 auto;background:#FCFDF9;border:1px solid #DCE2D5;border-radius:16px;padding:28px">'
+        f'{"".join(body)}<p style="margin:24px 0 0;font-size:12px;color:#5B675E">{footer}</p></div></body></html>'
+    )
+    return "\n".join(text), page
+
+
+_CODE_COPY = {
+    "register": ("Потвърди профила си", "Въведи този код в ReUse AI, за да завършиш регистрацията."),
+    "login": ("Код за вход", "Въведи този код в ReUse AI, за да влезеш."),
+    "delete_account": ("Код за изтриване на профила", "Въведи този код, САМО ако искаш да изтриеш профила и всичките си данни. Действието е необратимо."),
+}
+
+
+def code_mail(to: str, purpose: str, code: str) -> Mail:
+    title, intro = _CODE_COPY[purpose]
+    minutes = get_settings().code_ttl_minutes
+    paragraphs = [intro, f"Кодът важи {minutes} минути и може да се използва само веднъж.",
+                  "Ако не си поискал/а този код, просто не прави нищо. Никога не го споделяй с друг."]
+    text, page = _layout(title, paragraphs, code=code)
+    return Mail(to=to, subject=f"ReUse AI: {title.lower()}", text=text, html=page, kind=purpose, dev_code=code)
+
+
+def account_deleted_mail(to: str) -> Mail:
+    text, page = _layout("Профилът ти е изтрит", [
+        "Изтрихме профила ти в ReUse AI заедно с твоите сканирания, снимки, публикации и коментари.",
+        "Копия може да остават в архиви на базата, докато бъдат презаписани.",
+        "Ако не си ти — пиши ни веднага.",
+    ])
+    return Mail(to=to, subject="ReUse AI: профилът ти е изтрит", text=text, html=page, kind="account_deleted")
+
+
+def informational_mail(user_id, to: str, subject: str, title: str, paragraphs: list[str]) -> Mail:
+    """ЕДИНСТВЕНИЯТ начин за информационни/дайджест имейли: винаги с подписан линк за отписване."""
+    url = unsubscribe.link(user_id)
+    text, page = _layout(title, paragraphs, footer_link=("Отпиши се", url))
+    return Mail(to=to, subject=subject, text=text, html=page, kind="informational", unsubscribe_url=url)
+
+
+def unsubscribe_link_mail(user_id, to: str) -> Mail:
+    return informational_mail(user_id, to, "ReUse AI: отписване от имейли", "Отписване от имейли", [
+        "Получихме заявка за отписване от информационните имейли на този адрес.",
+        "Натисни „Отпиши се“ по-долу, за да потвърдиш. Кодовете за вход ще продължат да идват.",
+    ])
+
+
+def admin_application_mail(application) -> Mail:
+    paragraphs = [
+        f"Име: {application.full_name}",
+        f"Имейл: {application.email}",
+        f"Град: {application.city or '—'}",
+        f"Защо иска да стане админ:\n{application.reason}",
+        f"Опит:\n{application.experience or '—'}",
+        "Статусът се сменя в админ панела → „Кандидатури“. Одобрението НЕ дава права автоматично.",
+    ]
+    text, page = _layout("Нова кандидатура за админ", paragraphs)
+    return Mail(to=get_settings().admin_contact_email, subject=f"ReUse AI: кандидатура от {application.full_name}",
+                text=text, html=page, kind="admin_application", reply_to=application.email)
+
+
+def main(argv: list[str]) -> int:
+    """python -m app.email_service check   -> само TLS + вход в SMTP (нищо не се изпраща)
+    python -m app.email_service test    -> един тестов имейл до ADMIN_CONTACT_EMAIL (собствената поща на проекта)"""
+    s = get_settings()
+    if argv[:1] not in (["check"], ["test"]):
+        print(main.__doc__)
+        return 2
+    if not s.smtp_secret:
+        print("SMTP_PASSWORD е празна в backend-python/.env.")
+        return 1
+    try:
+        with smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=_TIMEOUT) as smtp:
+            smtp.starttls(context=ssl.create_default_context())
+            smtp.login(s.smtp_user, s.smtp_secret)
+    except (OSError, smtplib.SMTPException) as e:
+        print(f"SMTP входът се провали: {type(e).__name__} {getattr(e, 'smtp_code', '')}")
+        return 1
+    print(f"OK: TLS и вход в {s.smtp_host}:{s.smtp_port} като {s.smtp_user}.")
+    if argv[0] == "test":
+        text, page = _layout("Тестов имейл", ["SMTP настройката на ReUse AI работи. Не е нужно да правиш нищо."])
+        sent = dispatch(Mail(to=s.admin_contact_email, subject="ReUse AI: тестов имейл", text=text, html=page, kind="test"))
+        print(f"Тестовият имейл до {s.admin_contact_email}: {'приет от сървъра' if sent else 'НЕ е изпратен'}")
+        return 0 if sent else 1
+    return 0
+
+
+if __name__ == "__main__":
+    import sys
+
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    sys.exit(main(sys.argv[1:]))

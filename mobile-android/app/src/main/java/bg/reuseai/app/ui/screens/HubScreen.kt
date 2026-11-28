@@ -36,7 +36,10 @@ import androidx.compose.ui.unit.sp
 import bg.reuseai.app.data.CATEGORY_LABELS
 import bg.reuseai.app.data.CommentDto
 import bg.reuseai.app.data.PostDto
-import bg.reuseai.app.ui.ErrorBox
+import bg.reuseai.app.ui.EmptyState
+import bg.reuseai.app.ui.ErrorState
+import bg.reuseai.app.ui.LoadingState
+import bg.reuseai.app.ui.ReButton
 import bg.reuseai.app.ui.ItemPhoto
 import bg.reuseai.app.ui.Pill
 import bg.reuseai.app.ui.ReCard
@@ -65,6 +68,13 @@ fun HubScreen(
     commentsLoading: Boolean,
     onToggleComments: (PostDto) -> Unit,
     onSendComment: (String, String, () -> Unit) -> Unit,
+    hasNext: Boolean,
+    onReload: () -> Unit,
+    onLoadMore: () -> Unit,
+    likingIds: Set<String>,
+    commentSending: Boolean,
+    commentsError: String?,
+    onReloadComments: (String) -> Unit,
 ) {
     ScreenScaffold {
         Text("Еко Хъб", style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
@@ -75,9 +85,11 @@ fun HubScreen(
             CATEGORY_LABELS.forEach { (key, label) -> Pill(label, active = category == key, onClick = { onCategory(key) }) }
         }
 
-        if (error != null) ErrorBox(error)
-        if (loading && posts.isEmpty()) CircularProgressIndicator(color = ForestSage, modifier = Modifier.padding(16.dp))
-        if (!loading && posts.isEmpty() && error == null) ReCard { Text("Още няма публикации в тази категория.", fontSize = 13.sp, color = TextMuted) }
+        if (error != null) ErrorState(error, onReload)
+        if (loading && posts.isEmpty()) LoadingState("Зареждам идеите в Хъба…")
+        if (!loading && posts.isEmpty() && error == null) {
+            EmptyState("Още няма публикации тук", "Снимай вещ, избери AI идея и я сподели — Майстор Ежко чака!")
+        }
 
         posts.forEach { p ->
             ReCard {
@@ -107,7 +119,7 @@ fun HubScreen(
                     if (!p.idea.description.isNullOrBlank()) Text(p.idea.description, fontSize = 12.sp, color = TextMuted)
                 }
                 Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.clickable { onLike(p) }.padding(4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.clickable(enabled = p.id !in likingIds) { onLike(p) }.padding(4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Icon(if (p.likedByMe) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, null, tint = Terracotta, modifier = Modifier.size(20.dp))
                         Text("${p.likesCount}", fontSize = 13.sp, color = TextPrimary)
                     }
@@ -118,7 +130,11 @@ fun HubScreen(
                 }
                 if (expandedId == p.id) {
                     Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (commentsLoading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = ForestSage)
+                        if (commentsLoading) LoadingState("Зареждам коментарите…")
+                        if (commentsError != null) ErrorState(commentsError, { onReloadComments(p.id) })
+                        if (!commentsLoading && commentsError == null && comments.isEmpty()) {
+                            Text("Още няма коментари. Бъди първият!", fontSize = 12.sp, color = TextMuted)
+                        }
                         comments.forEach { c ->
                             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Linen).padding(10.dp)) {
                                 Text(c.authorName, fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = TextPrimary)
@@ -127,15 +143,21 @@ fun HubScreen(
                         }
                         var text by remember(p.id) { mutableStateOf("") }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ReField(text, { text = it.take(1000) }, "Напиши коментар", modifier = Modifier.weight(1f))
-                            Icon(
-                                Icons.Filled.Send, "Изпрати", tint = if (text.isBlank()) TextMuted else ForestSage,
-                                modifier = Modifier.size(28.dp).clickable(enabled = text.isNotBlank()) { onSendComment(p.id, text) { text = "" } },
-                            )
+                            ReField(text, { text = it.take(500) }, "Напиши коментар", modifier = Modifier.weight(1f))
+                            val canSend = text.isNotBlank() && !commentSending
+                            if (commentSending) {
+                                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp, color = ForestSage)
+                            } else {
+                                Icon(
+                                    Icons.Filled.Send, "Изпрати", tint = if (canSend) ForestSage else TextMuted,
+                                    modifier = Modifier.size(28.dp).clickable(enabled = canSend) { onSendComment(p.id, text) { text = "" } },
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+        if (hasNext) ReButton("Покажи още идеи", onClick = onLoadMore, filled = false, loading = loading)
     }
 }

@@ -59,6 +59,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -287,6 +288,42 @@ fun ReSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
 @Composable
 fun SectionTitle(text: String) {
     Text(text, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+}
+
+/** Зареждане с кратко обяснение. */
+@Composable
+fun LoadingState(text: String = "Зареждане…", modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = ForestSage)
+        Text(text, fontSize = 13.sp, color = TextMuted)
+    }
+}
+
+/** Празен списък: Майстор Ежко и какво да направиш. */
+@Composable
+fun EmptyState(title: String, hint: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth().padding(vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Mascot(96.dp)
+        Text(title, style = MaterialTheme.typography.titleMedium, color = TextPrimary, textAlign = TextAlign.Center)
+        Text(hint, fontSize = 13.sp, color = TextMuted, textAlign = TextAlign.Center)
+    }
+}
+
+/** Грешка с бутон за повторен опит. */
+@Composable
+fun ErrorState(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ErrorBox(message)
+        ReButton("Опитай пак", onClick = onRetry, filled = false)
+    }
 }
 
 @Composable

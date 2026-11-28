@@ -24,6 +24,9 @@ import androidx.compose.ui.unit.sp
 import bg.reuseai.app.data.ProfileDto
 import bg.reuseai.app.data.ProfileUpdate
 import bg.reuseai.app.data.SettingsDto
+import bg.reuseai.app.ui.ErrorBox
+import bg.reuseai.app.ui.ErrorState
+import bg.reuseai.app.ui.LoadingState
 import bg.reuseai.app.ui.ReButton
 import bg.reuseai.app.ui.ReCard
 import bg.reuseai.app.ui.ReSwitch
@@ -60,6 +63,7 @@ private fun ThemeCard(name: String, hint: String, selected: Boolean, p: Palette,
 
 @Composable
 private fun SwitchRow(title: String, desc: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    // Докато настройките не са заредени, AppViewModel.updateSettings не изпраща нищо.
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 14.sp, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
@@ -76,10 +80,23 @@ fun SettingsScreen(
     onSettings: (SettingsDto) -> Unit,
     onCity: (ProfileUpdate) -> Unit,
     onBack: () -> Unit,
+    loaded: Boolean,
+    busy: Boolean,
+    error: String?,
+    onReload: () -> Unit,
+    cityBusy: Boolean,
+    cityMessage: String?,
+    account: AccountActions,
 ) {
     ScreenScaffold {
         Text("Настройки", style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
         Text("Комфорт за очите", fontSize = 13.sp, color = TextMuted)
+
+        if (error != null) ErrorState(error, onReload)
+        if (!loaded && error == null) LoadingState("Зареждам настройките…")
+        if (busy) LoadingState("Записвам…")
+        if (cityBusy) LoadingState("Записвам града…")
+        if (cityMessage != null) ErrorBox(cityMessage)
 
         SectionTitle("Тема")
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -103,6 +120,7 @@ fun SettingsScreen(
             SwitchRow("Публичен профил", "Другите виждат името и значките ти", settings.profilePublic) { onSettings(settings.copy(profilePublic = it)) }
             SwitchRow("Показвай града ми", "В публикациите ти в Хъба", settings.showCityInPosts) { onSettings(settings.copy(showCityInPosts = it)) }
         }
+        AccountDataSection(account)
         ReButton("Назад към профила", onClick = onBack, filled = false)
     }
 }

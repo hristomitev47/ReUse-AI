@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -35,6 +36,7 @@ import bg.reuseai.app.data.CITIES
 import bg.reuseai.app.data.TOOL_OPTIONS
 import bg.reuseai.app.ui.AuthScaffold
 import bg.reuseai.app.ui.ErrorBox
+import bg.reuseai.app.ui.LoadingState
 import bg.reuseai.app.ui.Mascot
 import bg.reuseai.app.ui.Pill
 import bg.reuseai.app.ui.ReButton
@@ -46,6 +48,8 @@ import bg.reuseai.app.ui.theme.ForestSage
 import bg.reuseai.app.ui.theme.TextMuted
 import bg.reuseai.app.ui.theme.TextPrimary
 
+private const val NO_CITY = "Не посочвам град"
+
 /** Падащо меню за град — споделено с профила. */
 @Composable
 fun CityDropdown(city: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
@@ -56,11 +60,13 @@ fun CityDropdown(city: String, onSelect: (String) -> Unit, modifier: Modifier = 
                 .clickable { open = true }.padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(city, fontSize = 15.sp, color = TextPrimary, modifier = Modifier.weight(1f))
+            Text(city.ifEmpty { NO_CITY }, fontSize = 15.sp, color = TextPrimary, modifier = Modifier.weight(1f))
             Icon(Icons.Filled.KeyboardArrowDown, null, tint = TextMuted)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = CardSurface) {
-            CITIES.forEach { c -> DropdownMenuItem(text = { Text(c, color = TextPrimary) }, onClick = { onSelect(c); open = false }) }
+            (listOf("") + CITIES).forEach { c ->
+                DropdownMenuItem(text = { Text(c.ifEmpty { NO_CITY }, color = TextPrimary) }, onClick = { onSelect(c); open = false })
+            }
         }
     }
 }
@@ -74,11 +80,13 @@ fun ToolChips(selected: List<String>, onToggle: (String) -> Unit) {
 }
 
 @Composable
-fun RegisterScreen(busy: Boolean, error: String?, onRegister: (String, String, String, String, List<String>) -> Unit, onBack: () -> Unit) {
+fun RegisterScreen(busy: Boolean, error: String?, onRegister: (String, String, String, String, List<String>, Boolean) -> Unit, onBack: () -> Unit) {
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var city by remember { mutableStateOf("София") }
+    var city by remember { mutableStateOf("") }
+    var news by remember { mutableStateOf(false) }
+    var policy by remember { mutableStateOf<String?>(null) }
     var tools by remember { mutableStateOf(listOf<String>()) }
     val valid = name.trim().length >= 2 && email.contains("@") && password.length >= 8
 
@@ -88,14 +96,25 @@ fun RegisterScreen(busy: Boolean, error: String?, onRegister: (String, String, S
             Text("Създай профил", style = MaterialTheme.typography.headlineMedium, color = TextPrimary, modifier = Modifier.padding(start = 8.dp))
         }
         if (error != null) ErrorBox(error)
-        ReField(name, { name = it }, "Име")
-        ReField(email, { email = it }, "Имейл", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email))
-        ReField(password, { password = it }, "Парола (поне 8 знака, буква и цифра)", password = true, keyboard = KeyboardOptions(keyboardType = KeyboardType.Password))
-        SectionTitle("Град")
+        if (busy) LoadingState("Създавам профила ти…")
+        ReField(name, { name = it.take(52) }, "Име")
+        ReField(email, { email = it.take(254) }, "Имейл", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email))
+        ReField(password, { password = it.take(72) }, "Парола (поне 8 знака, буква и цифра)", password = true, keyboard = KeyboardOptions(keyboardType = KeyboardType.Password))
+        SectionTitle("Град (по желание)")
         CityDropdown(city, { city = it })
-        SectionTitle("Инструменти у дома")
+        SectionTitle("Инструменти у дома (по желание)")
         ToolChips(tools) { t -> tools = if (t in tools) tools - t else tools + t }
-        ReButton("Регистрация", onClick = { onRegister(name, email, password, city, tools) }, enabled = valid, loading = busy)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = news, onCheckedChange = { news = it })
+            Text("Искам информационни имейли (по желание, може да се спрат)", fontSize = 13.sp, color = TextPrimary)
+        }
+        Text("С регистрацията приемаш Условията и Политиката за поверителност. Ще изпратим код на имейла ти.", fontSize = 12.sp, color = TextMuted)
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("Условия", color = ForestSage, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { policy = "terms" }.padding(vertical = 4.dp))
+            Text("Поверителност", color = ForestSage, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { policy = "privacy" }.padding(vertical = 4.dp))
+        }
+        ReButton("Регистрация", onClick = { onRegister(name, email, password, city, tools, news) }, enabled = valid, loading = busy)
+        policy?.let { PolicySheet(it) { policy = null } }
         Text(
             "Вече имаш профил? Вход", color = ForestSage, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().clickable(onClick = onBack).padding(12.dp),

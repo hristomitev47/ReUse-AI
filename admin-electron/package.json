@@ -2,13 +2,15 @@
   "name": "reuse-ai-admin",
   "version": "0.1.0",
   "private": true,
-  "description": "ReUse AI — административен панел (визуален макет)",
+  "description": "ReUse AI — административен панел",
   "main": "dist-electron/main.js",
   "scripts": {
     "dev": "vite",
     "build:electron": "tsc -p tsconfig.electron.json",
     "build": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.electron.json && vite build",
-    "start": "npm run build && electron ."
+    "start": "npm run build && electron .",
+    "test": "node --test \"tests/*.test.ts\"",
+    "smoke": "npm run build && electron scripts/smoke.cjs"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",

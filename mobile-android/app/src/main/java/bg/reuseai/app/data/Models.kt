@@ -3,6 +3,19 @@ package bg.reuseai.app.data
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+/** Обвивка на страницирани списъци от API-то. */
+@Serializable
+data class PageDto<T>(
+    val items: List<T> = emptyList(),
+    val total: Int = 0,
+    val page: Int = 1,
+    val pages: Int = 0,
+    @SerialName("has_next") val hasNext: Boolean = false,
+)
+
+/** Добавя следваща страница без дубликати (новите записи на сървъра изместват страниците). */
+fun <T> appendPage(current: List<T>, next: List<T>, id: (T) -> String): List<T> = (current + next).distinctBy(id)
+
 @Serializable
 data class RegisterRequest(
     val email: String,
@@ -10,7 +23,40 @@ data class RegisterRequest(
     @SerialName("display_name") val displayName: String,
     val city: String,
     val tools: List<String>,
+    @SerialName("email_marketing_opt_in") val emailMarketingOptIn: Boolean = false,
 )
+
+/** Отговор на register/login: или „изпратихме код“, или (само админ в локална разработка) директно токен. */
+@Serializable
+data class AuthStepDto(
+    @SerialName("requires_verification") val requiresVerification: Boolean = false,
+    val email: String? = null,
+    @SerialName("resend_after_seconds") val resendAfterSeconds: Int = 60,
+    @SerialName("access_token") val accessToken: String? = null,
+    val role: String? = null,
+    val profile: ProfileDto? = null,
+)
+
+@Serializable
+data class VerifyRequest(val email: String, val code: String)
+
+@Serializable
+data class ResendRequest(val email: String, val purpose: String)
+
+@Serializable
+data class OptInRequest(@SerialName("opt_in") val optIn: Boolean)
+
+@Serializable
+data class OptInDto(@SerialName("email_marketing_opt_in") val emailMarketingOptIn: Boolean)
+
+@Serializable
+data class DeleteAccountRequest(val password: String? = null, val code: String? = null)
+
+@Serializable
+data class SentDto(val sent: Boolean = false)
+
+@Serializable
+data class DeletedDto(val deleted: Boolean = false)
 
 @Serializable
 data class LoginRequest(val email: String, val password: String)
@@ -22,10 +68,10 @@ data class ProfileDto(
     val role: String,
     @SerialName("is_verified") val isVerified: Boolean = false,
     @SerialName("display_name") val displayName: String,
-    val city: String,
-    val neighborhood: String? = null,
-    val bio: String? = null,
+    val city: String = "",
     @SerialName("avatar_url") val avatarUrl: String? = null,
+    @SerialName("email_verified") val emailVerified: Boolean = false,
+    @SerialName("email_marketing_opt_in") val emailMarketingOptIn: Boolean = false,
     val tools: List<String> = emptyList(),
     val skills: List<String> = emptyList(),
     @SerialName("eco_level") val ecoLevel: Int = 1,
@@ -49,8 +95,6 @@ data class TokenDto(
 data class ProfileUpdate(
     @SerialName("display_name") val displayName: String? = null,
     val city: String? = null,
-    val neighborhood: String? = null,
-    val bio: String? = null,
     val tools: List<String>? = null,
 )
 

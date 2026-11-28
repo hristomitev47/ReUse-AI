@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, Numeric, SmallInteger, String, Text, func
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, Integer, Numeric, SmallInteger, String, Text, func, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -22,12 +22,20 @@ def _fk(target: str, ondelete: str | None = None, primary: bool = False):
 
 class User(Base):
     __tablename__ = "users"
+    # Индексите огледално повтарят database/schema.sql (проверява се от tests/test_database.py).
+    __table_args__ = (
+        Index("uq_users_email", text("lower(email)"), unique=True),
+        Index("idx_users_created", text("created_at DESC")),
+    )
     id: Mapped[uuid.UUID] = _pk()
     email: Mapped[str] = mapped_column(Text)
     password_hash: Mapped[str] = mapped_column(Text)
     role: Mapped[str] = mapped_column(Text, default="user")
     status: Mapped[str] = mapped_column(Text, default="active")
-    is_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_verified: Mapped[bool] = mapped_column(Boolean, default=False)  # значка от администратор
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=False)  # потвърден с код
+    email_marketing_opt_in: Mapped[bool] = mapped_column(Boolean, default=False)
+    unsubscribed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     profile: Mapped["Profile"] = relationship(back_populates="user", uselist=False, cascade="all, delete-orphan")
@@ -36,9 +44,10 @@ class User(Base):
 
 class Profile(Base):
     __tablename__ = "profiles"
+    __table_args__ = (Index("idx_profiles_city", "city"),)
     user_id: Mapped[uuid.UUID] = _fk("users.id", "CASCADE", primary=True)
-    display_name: Mapped[str] = mapped_column(String(60))
-    city: Mapped[str] = mapped_column(String(80), default="София")
+    display_name: Mapped[str] = mapped_column(String(60))  # CHECK 2..52 в schema.sql
+    city: Mapped[str] = mapped_column(String(80), default="")  # по желание
     neighborhood: Mapped[str | None] = mapped_column(String(80))
     bio: Mapped[str | None] = mapped_column(String(280))
     avatar_url: Mapped[str | None] = mapped_column(Text)
@@ -70,6 +79,11 @@ class UserSettings(Base):
 
 class ScannedItem(Base):
     __tablename__ = "scanned_items"
+    __table_args__ = (
+        Index("idx_scanned_items_user", "user_id", text("created_at DESC")),
+        Index("idx_scanned_items_category", "category"),
+        Index("idx_scanned_items_created", text("created_at DESC")),
+    )
     id: Mapped[uuid.UUID] = _pk()
     user_id: Mapped[uuid.UUID] = _fk("users.id", "CASCADE")
     photo_url: Mapped[str | None] = mapped_column(Text)
@@ -90,6 +104,7 @@ class ScannedItem(Base):
 
 class AiIdea(Base):
     __tablename__ = "ai_ideas"
+    __table_args__ = (Index("idx_ai_ideas_item", "scanned_item_id"),)
     id: Mapped[uuid.UUID] = _pk()
     scanned_item_id: Mapped[uuid.UUID] = _fk("scanned_items.id", "CASCADE")
     kind: Mapped[str] = mapped_column(Text)
@@ -105,6 +120,12 @@ class AiIdea(Base):
 
 class HubPost(Base):
     __tablename__ = "hub_posts"
+    __table_args__ = (
+        Index("idx_hub_posts_status_category", "status", "category", text("created_at DESC")),
+        Index("idx_hub_posts_feed", "status", text("created_at DESC")),
+        Index("idx_hub_posts_category", "category"),
+        Index("idx_hub_posts_idea", "ai_idea_id"),
+    )
     id: Mapped[uuid.UUID] = _pk()
     author_id: Mapped[uuid.UUID] = _fk("users.id", "CASCADE")
     ai_idea_id: Mapped[uuid.UUID] = _fk("ai_ideas.id", "CASCADE")
@@ -120,6 +141,7 @@ class HubPost(Base):
 
 class HubPostLike(Base):
     __tablename__ = "hub_post_likes"
+    __table_args__ = (Index("idx_hub_post_likes_user", "user_id"),)  # (post_id, user_id) е покрит от PK
     post_id: Mapped[uuid.UUID] = _fk("hub_posts.id", "CASCADE", primary=True)
     user_id: Mapped[uuid.UUID] = _fk("users.id", "CASCADE", primary=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -127,6 +149,11 @@ class HubPostLike(Base):
 
 class HubComment(Base):
     __tablename__ = "hub_comments"
+    __table_args__ = (
+        Index("idx_hub_comments_post", "post_id", "created_at"),
+        Index("idx_hub_comments_author", "author_id"),
+        Index("idx_hub_comments_parent", "parent_id"),
+    )
     id: Mapped[uuid.UUID] = _pk()
     post_id: Mapped[uuid.UUID] = _fk("hub_posts.id", "CASCADE")
     author_id: Mapped[uuid.UUID] = _fk("users.id", "CASCADE")
@@ -139,6 +166,12 @@ class HubComment(Base):
 
 class AdminModerationLog(Base):
     __tablename__ = "admin_moderation_logs"
+    __table_args__ = (
+        Index("idx_moderation_logs_admin", "admin_id", text("created_at DESC")),
+        Index("idx_moderation_logs_post", "target_post_id"),
+        Index("idx_moderation_logs_comment", "target_comment_id"),
+        Index("idx_moderation_logs_user", "target_user_id"),
+    )
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     admin_id: Mapped[uuid.UUID] = _fk("users.id")
     action: Mapped[str] = mapped_column(Text)
@@ -162,3 +195,63 @@ class DisposalGuideline(Base):
     city: Mapped[str] = mapped_column(Text)
     material: Mapped[str] = mapped_column(Text)
     guidance: Mapped[str] = mapped_column(Text)
+
+
+class AiUsageLog(Base):
+    """Едно извикване към платения AI доставчик — основата за таваните на разхода."""
+    __tablename__ = "ai_usage_logs"
+    __table_args__ = (
+        Index("idx_ai_usage_user_created", "user_id", "created_at"),
+        Index("idx_ai_usage_created", "created_at"),
+    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+    provider: Mapped[str] = mapped_column(String(20))
+    model: Mapped[str] = mapped_column(String(80))
+    status: Mapped[str] = mapped_column(Text, default="reserved")
+    est_cost_eur: Mapped[Decimal] = mapped_column(Numeric(10, 5), default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class IdempotencyKey(Base):
+    __tablename__ = "idempotency_keys"
+    __table_args__ = (Index("idx_idempotency_created", "created_at"),)
+    user_id: Mapped[uuid.UUID] = _fk("users.id", "CASCADE", primary=True)
+    endpoint: Mapped[str] = mapped_column(String(40), primary_key=True)
+    idem_key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    request_hash: Mapped[str] = mapped_column(String(64))
+    resource_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))  # NULL = още се обработва
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EmailVerificationCode(Base):
+    __tablename__ = "email_verification_codes"
+    __table_args__ = (
+        Index("idx_email_codes_user", "user_id", "purpose", text("created_at DESC")),
+        Index("idx_email_codes_created", "created_at"),
+    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[uuid.UUID] = _fk("users.id", "CASCADE")
+    email: Mapped[str] = mapped_column(String(254))
+    purpose: Mapped[str] = mapped_column(Text)
+    code_hash: Mapped[str] = mapped_column(String(64))
+    attempts_left: Mapped[int] = mapped_column(SmallInteger, default=5)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AdminApplication(Base):
+    __tablename__ = "admin_applications"
+    __table_args__ = (
+        Index("idx_admin_applications_status", "status", text("created_at DESC")),
+        Index("idx_admin_applications_email", text("lower(email)")),
+    )
+    id: Mapped[uuid.UUID] = _pk()
+    full_name: Mapped[str] = mapped_column(String(80))
+    email: Mapped[str] = mapped_column(String(254))
+    city: Mapped[str] = mapped_column(String(80), default="")
+    reason: Mapped[str] = mapped_column(String(1000))
+    experience: Mapped[str] = mapped_column(String(1000), default="")
+    status: Mapped[str] = mapped_column(Text, default="new")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

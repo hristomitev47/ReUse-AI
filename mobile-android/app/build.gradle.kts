@@ -17,15 +17,21 @@ android {
         versionName = "0.2.0"
     }
 
+    // Същите текстове на политиките като в уебсайта.
+    sourceSets["main"].assets.srcDir("../../shared")
+
+    // -PapiBaseUrl=https://api.example.com/  сменя адреса на API-то (виж build-apk.bat).
+    val apiBaseUrl = providers.gradleProperty("apiBaseUrl").orNull
+
     buildTypes {
         debug {
             // 10.0.2.2 = компютърът-домакин, видян от Android емулатора
-            buildConfigField("String", "BASE_URL", "\"http://10.0.2.2:8000/\"")
+            buildConfigField("String", "BASE_URL", "\"${apiBaseUrl ?: "http://10.0.2.2:8000/"}\"")
         }
         release {
             isMinifyEnabled = false
             // Смени с реалния HTTPS адрес на API-то преди публикуване
-            buildConfigField("String", "BASE_URL", "\"https://api.reuse-ai.example/\"")
+            buildConfigField("String", "BASE_URL", "\"${apiBaseUrl ?: "https://api.reuse-ai.example/"}\"")
         }
     }
     compileOptions {
@@ -64,6 +70,8 @@ dependencies {
     // Токен (JWT) и изображения
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
+
+    testImplementation("junit:junit:4.13.2")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-tooling-preview")

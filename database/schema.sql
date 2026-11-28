@@ -183,3 +183,114 @@ CREATE TABLE IF NOT EXISTS disposal_guidelines (
     UNIQUE (city, material)
 );
 COMMENT ON TABLE disposal_guidelines IS 'Справочни правила за предаване на отпадъци по градове; ползват се в текстовия съвет за изхвърляне.';
+
+-- ===========================================================================
+-- Укрепване (hardening): квоти за AI, идемпотентност, индекси и ограничения.
+-- Всичко тук е идемпотентно и безопасно върху вече съществуваща база.
+-- ===========================================================================
+
+-- ai_usage_logs — всяко извикване към платения AI доставчик (дневни/месечни тавани)
+CREATE TABLE IF NOT EXISTS ai_usage_logs (
+    id            BIGSERIAL PRIMARY KEY,
+    user_id       UUID REFERENCES users(id) ON DELETE SET NULL,   -- изтриването на профил не нулира тавана
+    provider      VARCHAR(20) NOT NULL,
+    model         VARCHAR(80) NOT NULL,
+    status        TEXT NOT NULL DEFAULT 'reserved' CHECK (status IN ('reserved', 'success', 'failed')),
+    est_cost_eur  NUMERIC(10,5) NOT NULL DEFAULT 0 CHECK (est_cost_eur >= 0),
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+COMMENT ON TABLE ai_usage_logs IS 'Брояч за таваните на AI разхода; est_cost_eur е оценка, не фактурирана сума.';
+
+-- idempotency_keys — защита от двойно изпращане (сканиране, публикация)
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+    user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    endpoint      VARCHAR(40)  NOT NULL,
+    idem_key      VARCHAR(128) NOT NULL,
+    request_hash  VARCHAR(64)  NOT NULL,
+    resource_id   UUID,                                           -- NULL = още се обработва
+    created_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, endpoint, idem_key)
+);
+
+-- Индекси за външни ключове и чести филтри
+CREATE INDEX IF NOT EXISTS idx_users_created              ON users (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_profiles_city              ON profiles (city);
+CREATE INDEX IF NOT EXISTS idx_scanned_items_created      ON scanned_items (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_hub_posts_status_category  ON hub_posts (status, category, created_at DESC);  -- status = модерационен статус
+CREATE INDEX IF NOT EXISTS idx_hub_posts_idea             ON hub_posts (ai_idea_id);
+CREATE INDEX IF NOT EXISTS idx_hub_post_likes_user        ON hub_post_likes (user_id);
+CREATE INDEX IF NOT EXISTS idx_hub_comments_author        ON hub_comments (author_id);
+CREATE INDEX IF NOT EXISTS idx_hub_comments_parent        ON hub_comments (parent_id);
+CREATE INDEX IF NOT EXISTS idx_moderation_logs_post       ON admin_moderation_logs (target_post_id);
+CREATE INDEX IF NOT EXISTS idx_moderation_logs_comment    ON admin_moderation_logs (target_comment_id);
+CREATE INDEX IF NOT EXISTS idx_moderation_logs_user       ON admin_moderation_logs (target_user_id);
+CREATE INDEX IF NOT EXISTS idx_ai_usage_user_created      ON ai_usage_logs (user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_ai_usage_created           ON ai_usage_logs (created_at);
+CREATE INDEX IF NOT EXISTS idx_idempotency_created        ON idempotency_keys (created_at);
+
+-- Ограничения на дължините. NOT VALID: важат веднага за нови/променени редове, без да чупят заварени данни;
+-- след това се опитваме да ги валидираме и за старите.
+DO $$
+DECLARE
+    c RECORD;
+BEGIN
+    FOR c IN SELECT * FROM (VALUES
+        ('users',        'ck_users_email_len',       'char_length(email) <= 254'),
+        ('profiles',     'ck_profiles_display_name', $e$char_length(display_name) BETWEEN 2 AND 52 AND display_name !~ '[[:cntrl:]]'$e$),
+        ('hub_posts',    'ck_hub_posts_caption_len', 'caption IS NULL OR char_length(caption) <= 500'),
+        ('hub_comments', 'ck_hub_comments_body_len', 'char_length(body) BETWEEN 1 AND 500')
+    ) AS t(tbl, name, expr)
+    LOOP
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = c.name AND conrelid = c.tbl::regclass) THEN
+            EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I CHECK (%s) NOT VALID', c.tbl, c.name, c.expr);
+        END IF;
+        IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = c.name AND conrelid = c.tbl::regclass AND NOT convalidated) THEN
+            BEGIN
+                EXECUTE format('ALTER TABLE %I VALIDATE CONSTRAINT %I', c.tbl, c.name);
+            EXCEPTION WHEN check_violation THEN
+                RAISE WARNING 'Има заварени редове, нарушаващи %; ограничението важи само за нови записи.', c.name;
+            END;
+        END IF;
+    END LOOP;
+END $$;
+
+-- ===========================================================================
+-- Имейл потвърждение, предпочитания, кандидатури за админ (Част 2)
+-- ===========================================================================
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified          BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_marketing_opt_in  BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS unsubscribed_at         TIMESTAMPTZ;
+
+-- Минимизиране на данните: градът е по желание ('' = непосочен).
+ALTER TABLE profiles ALTER COLUMN city SET DEFAULT '';
+COMMENT ON COLUMN profiles.neighborhood IS 'Не се събира повече (минимизиране на данните); заварените стойности не се показват.';
+COMMENT ON COLUMN profiles.bio IS 'Не се събира повече (минимизиране на данните); заварените стойности не се показват.';
+
+-- Еднократни 6-цифрени кодове. Пази се само HMAC-SHA256, никога самият код.
+CREATE TABLE IF NOT EXISTS email_verification_codes (
+    id             BIGSERIAL PRIMARY KEY,
+    user_id        UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    email          VARCHAR(254) NOT NULL,
+    purpose        TEXT NOT NULL CHECK (purpose IN ('register', 'login', 'delete_account')),
+    code_hash      VARCHAR(64) NOT NULL,
+    attempts_left  SMALLINT NOT NULL DEFAULT 5 CHECK (attempts_left BETWEEN 0 AND 5),
+    expires_at     TIMESTAMPTZ NOT NULL,
+    used_at        TIMESTAMPTZ,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_email_codes_user    ON email_verification_codes (user_id, purpose, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_email_codes_created ON email_verification_codes (created_at);
+
+-- Кандидатури за администратор/модератор от публичния сайт
+CREATE TABLE IF NOT EXISTS admin_applications (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    full_name   VARCHAR(80)   NOT NULL,
+    email       VARCHAR(254)  NOT NULL,
+    city        VARCHAR(80)   NOT NULL DEFAULT '',
+    reason      VARCHAR(1000) NOT NULL,
+    experience  VARCHAR(1000) NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'reviewing', 'approved', 'rejected')),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_admin_applications_status ON admin_applications (status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_admin_applications_email  ON admin_applications (lower(email));

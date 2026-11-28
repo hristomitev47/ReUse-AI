@@ -22,7 +22,10 @@ import bg.reuseai.app.data.ApiException
 import bg.reuseai.app.data.CATEGORY_LABELS
 import bg.reuseai.app.data.ProfileDto
 import bg.reuseai.app.data.ScanDto
+import bg.reuseai.app.ui.EmptyState
 import bg.reuseai.app.ui.ErrorBox
+import bg.reuseai.app.ui.ErrorState
+import bg.reuseai.app.ui.LoadingState
 import bg.reuseai.app.ui.ItemPhoto
 import bg.reuseai.app.ui.Mascot
 import bg.reuseai.app.ui.ReButton
@@ -45,6 +48,13 @@ fun HomePhotoScreen(
     scanError: ApiException?,
     onScan: () -> Unit,
     onOpenScan: (ScanDto) -> Unit,
+    scansLoading: Boolean,
+    scansError: String?,
+    scansHasNext: Boolean,
+    onReload: () -> Unit,
+    onLoadMore: () -> Unit,
+    canRetryScan: Boolean,
+    onRetryScan: () -> Unit,
 ) {
     ScreenScaffold {
         ReCard(container = SageSoft) {
@@ -76,13 +86,16 @@ fun HomePhotoScreen(
 
         if (scanError != null) {
             ErrorBox(if (scanError.aiNotConfigured) "AI зрението още не е настроено. ${scanError.message}" else scanError.message)
+            if (canRetryScan && !analyzing) ReButton("Опитай пак със същата снимка", onClick = onRetryScan, filled = false)
         }
 
         SectionTitle("Последни сканирания")
-        if (scans.isEmpty()) {
-            ReCard { Text("Още няма сканирани вещи. Снимай първата си!", fontSize = 13.sp, color = TextMuted) }
+        if (scansError != null) ErrorState(scansError, onReload)
+        if (scansLoading && scans.isEmpty()) LoadingState("Зареждам сканиранията ти…")
+        if (!scansLoading && scans.isEmpty() && scansError == null) {
+            EmptyState("Още няма сканирани вещи", "Натисни „Снимай“ и Майстор Ежко ще ти покаже идеи за ремонт и преправяне.")
         }
-        scans.take(6).forEach { s ->
+        scans.forEach { s ->
             ReCard(onClick = { onOpenScan(s) }) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     ItemPhoto(s.photoUrl, Icons.Filled.Image, 52.dp)
@@ -97,6 +110,8 @@ fun HomePhotoScreen(
                 }
             }
         }
+
+        if (scansHasNext) ReButton("Покажи още", onClick = onLoadMore, filled = false, loading = scansLoading)
 
         ReCard {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

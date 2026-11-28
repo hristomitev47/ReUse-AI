@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import { Flag, Image } from 'lucide-react'
 import { api, photoUrl } from '../api'
-import { CATEGORY_BG, ErrorBanner, Spinner, ViewHeader, fmtDate, useLoad } from '../hooks'
+import type { Page } from '../api'
+import { CATEGORY_BG, EmptyState, ErrorBanner, Pager, Spinner, ViewHeader, fmtDate, useClampPage, useLoad } from '../hooks'
 import { Badge, Td, Th } from '../ui'
 
 interface S {
@@ -10,21 +12,25 @@ interface S {
 }
 
 export default function ScanLog() {
-  const { data, error, loading, reload } = useLoad(() => api.get<S[]>('/api/admin/scans'))
+  const [page, setPage] = useState(1)
+  const { data, error, loading, reload } = useLoad(() => api.get<Page<S>>(`/api/admin/scans?page=${page}&limit=20`), [page])
+  useClampPage(data, setPage)
   return (
     <div>
       <ViewHeader title="Журнал на AI сканиранията" desc="Редове от scanned_items и свързаните ai_ideas." onRefresh={reload} loading={loading} />
-      {error && <ErrorBanner message={error} onRetry={reload} />}
-      {loading && !data && <Spinner />}
-      {data && (
-        <div className="overflow-x-auto rounded-2xl border border-line bg-card">
+      {error && <div className="mb-4"><ErrorBanner message={error} onRetry={reload} /></div>}
+      {loading && <Spinner />}
+      {data && data.total === 0 && !loading && (
+        <EmptyState title="Още няма сканирания" hint="Снимай вещ от мобилното приложение — анализът на Майстор Ежко ще се появи тук." />
+      )}
+      {data && data.items.length > 0 && (
+        <div className={`overflow-x-auto rounded-2xl border border-line bg-card ${loading ? 'opacity-60' : ''}`}>
           <table className="w-full min-w-[1000px]">
             <thead className="border-b border-line bg-surface/70">
               <tr><Th>Снимка</Th><Th>Вещ</Th><Th>Потребител</Th><Th>Материали</Th><Th>Ремонт</Th><Th>Безопасност</Th><Th>AI идеи</Th><Th>Кога</Th></tr>
             </thead>
             <tbody className="divide-y divide-line">
-              {data.length === 0 && <tr><Td className="text-muted">Още няма сканирания.</Td></tr>}
-              {data.map((s) => {
+              {data.items.map((s) => {
                 const img = photoUrl(s.photo_url)
                 return (
                   <tr key={s.id} className="align-top">
@@ -43,6 +49,7 @@ export default function ScanLog() {
           </table>
         </div>
       )}
+      {data && <Pager page={data.page} pages={data.pages} total={data.total} loading={loading} onPage={setPage} />}
     </div>
   )
 }

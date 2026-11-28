@@ -4,49 +4,76 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import OperationalError
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .config import get_settings
 from .init_db import init_db
-from .routers import admin, auth, hub, profile, scans
+from .middleware import BodyLimitMiddleware, SecurityHeadersMiddleware, security_headers
+from .routers import admin, auth, hub, profile, public, scans
 
 log = logging.getLogger("reuse_ai")
-settings = get_settings()  # спира със ясно съобщение, ако JWT_SECRET липсва
+settings = get_settings()  # спира със ясно съобщение, ако JWT_SECRET липсва или е слаб
+_dev = settings.app_env != "production"
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    init_db()  # схема + начални данни (идемпотентно)
+    init_db(seed=_dev)  # схема (идемпотентно); демо данни само извън production
     settings.upload_path.mkdir(parents=True, exist_ok=True)
     if not settings.ai_key:
         log.warning("AI зрението НЕ е настроено (липсва API ключ) — /api/scans/analyze ще връща 503.")
+    if not settings.smtp_secret:
+        log.warning("SMTP_PASSWORD е празна — имейли не се изпращат; кодовете се изписват тук, в конзолата.")
     yield
 
 
-app = FastAPI(title="ReUse AI API", version="0.2.0", lifespan=lifespan)
+app = FastAPI(
+    title="ReUse AI API", version="0.3.0", lifespan=lifespan,
+    docs_url="/docs" if _dev else None, redoc_url="/redoc" if _dev else None,
+    openapi_url="/openapi.json" if _dev else None,
+)
 
+# Редът е важен: последно добавеният middleware е най-външният.
+app.add_middleware(BodyLimitMiddleware)
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 # Мобилното приложение не е браузър (няма CORS); списъкът важи за уеб клиенти.
+# Няма бисквитки (credentials) — достъпът е само с Bearer токен, затова CSRF не е приложим.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_list,
     allow_origin_regex=r"^(file://|null)$",  # Electron зарежда от file://
-    allow_methods=["GET", "POST", "PUT", "PATCH"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
+    expose_headers=["Retry-After", "Idempotent-Replayed"],
 )
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts_list, www_redirect=False)
+app.add_middleware(SecurityHeadersMiddleware)
 
 
 @app.exception_handler(RequestValidationError)
 async def validation_handler(_: Request, exc: RequestValidationError):
     # Не връщаме въведената стойност (напр. паролата) в отговора.
-    errors = [{"field": ".".join(str(p) for p in e["loc"][1:]), "message": e["msg"]} for e in exc.errors()]
+    errors = [{"field": ".".join(str(p) for p in e["loc"][1:])[:100], "message": e["msg"]} for e in exc.errors()[:20]]
     return JSONResponse(status_code=422, content={"detail": "Невалидни данни.", "errors": errors})
 
 
+@app.exception_handler(OperationalError)
+async def database_unavailable(request: Request, exc: OperationalError):
+    log.error("Проблем с базата: %s", type(exc.orig).__name__)
+    return JSONResponse(status_code=503, content={"detail": "Базата данни не отговаря. Опитай отново след малко."},
+                        headers={"Retry-After": "5"})
+
+
 @app.exception_handler(Exception)
-async def unhandled(_: Request, exc: Exception):
+async def unhandled(request: Request, exc: Exception):
     log.exception("Необработена грешка", exc_info=exc)
-    return JSONResponse(status_code=500, content={"detail": "Вътрешна грешка. Опитай отново по-късно."})
+    # Този отговор заобикаля middleware веригата, затова заглавките се добавят тук.
+    return JSONResponse(status_code=500, content={"detail": "Вътрешна грешка. Опитай отново по-късно."},
+                        headers=security_headers(request.url.path))
 
 
 @app.get("/api/health")
@@ -55,5 +82,5 @@ def health():
 
 
 app.mount("/uploads", StaticFiles(directory=str(settings.upload_path), check_dir=False), name="uploads")
-for r in (auth.router, scans.router, hub.router, profile.router, admin.router):
+for r in (auth.router, scans.router, hub.router, profile.router, admin.router, public.router):
     app.include_router(r)

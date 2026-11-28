@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import type { ComponentType } from 'react'
-import { ClipboardList, Database, LayoutDashboard, LogOut, Settings, ShieldAlert, Users as UsersIcon } from 'lucide-react'
+import { ClipboardList, Database, LayoutDashboard, LogOut, Settings, ShieldAlert, UserCheck, Users as UsersIcon } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { session, setUnauthorizedHandler } from './api'
 import { Mascot } from './ui'
+import ErrorBoundary from './ErrorBoundary'
 import Login from './views/Login'
+import Applications from './views/Applications'
 import Dashboard from './views/Dashboard'
 import Users from './views/Users'
 import Moderation from './views/Moderation'
@@ -16,6 +18,7 @@ const nav: { id: string; label: string; icon: LucideIcon; View: ComponentType }[
   { id: 'dashboard', label: 'Табло и Аналитика', icon: LayoutDashboard, View: Dashboard },
   { id: 'users', label: 'Потребители и профили', icon: UsersIcon, View: Users },
   { id: 'moderation', label: 'Модерация на Еко Хъба', icon: ShieldAlert, View: Moderation },
+  { id: 'applications', label: 'Кандидатури', icon: UserCheck, View: Applications },
   { id: 'scans', label: 'Журнал на AI', icon: ClipboardList, View: ScanLog },
   { id: 'settings', label: 'Настройки на системата', icon: Settings, View: SettingsView },
   { id: 'db', label: 'SQL статус и Експорт', icon: Database, View: DbStatus },
@@ -60,7 +63,7 @@ export default function App() {
           <button type="button" onClick={logout} className="flex items-center gap-1.5 font-semibold text-clay"><LogOut size={14} />Изход</button>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 p-8"><View key={active} /></main>
+      <main className="min-w-0 flex-1 p-8"><ErrorBoundary key={active}><View /></ErrorBoundary></main>
     </div>
   )
 }

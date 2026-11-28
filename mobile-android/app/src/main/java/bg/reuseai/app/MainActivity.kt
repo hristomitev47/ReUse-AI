@@ -10,6 +10,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,8 +31,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import bg.reuseai.app.ui.AppBottomBar
+import bg.reuseai.app.ui.AuthScaffold
+import bg.reuseai.app.ui.EmptyState
+import bg.reuseai.app.ui.ErrorState
+import bg.reuseai.app.ui.ReButton
 import bg.reuseai.app.ui.Mascot
 import bg.reuseai.app.ui.Tab
+import bg.reuseai.app.ui.screens.AccountActions
+import bg.reuseai.app.ui.screens.VerifyCodeScreen
 import bg.reuseai.app.ui.screens.HomePhotoScreen
 import bg.reuseai.app.ui.screens.HubScreen
 import bg.reuseai.app.ui.screens.IdeasScreen
@@ -44,6 +52,7 @@ import bg.reuseai.app.ui.theme.ReUseTheme
 import bg.reuseai.app.ui.theme.TextMuted
 import bg.reuseai.app.ui.theme.TextPrimary
 import java.io.File
+import java.util.UUID
 
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
@@ -64,15 +73,34 @@ private fun Root(vm: AppViewModel) {
                 CircularProgressIndicator(color = ForestSage)
             }
         }
+        profile == null && vm.bootError != null -> AuthScaffold {
+            EmptyState("Не успях да се свържа", "Влизането ти е запазено.")
+            ErrorState(vm.bootError.orEmpty(), vm::restoreSession)
+            ReButton("Вход с друг профил", onClick = vm::logout, filled = false)
+        }
         profile == null -> when (vm.authScreen) {
             AuthScreen.Login -> LoginScreen(
-                busy = vm.authBusy, error = vm.authError, onLogin = vm::login,
-                onGoRegister = { vm.authError = null; vm.authScreen = AuthScreen.Register },
+                busy = vm.authBusy, error = vm.authError, notice = vm.authNotice, onLogin = vm::login,
+                onGoRegister = { vm.openAuth(AuthScreen.Register) },
             )
             AuthScreen.Register -> RegisterScreen(
                 busy = vm.authBusy, error = vm.authError, onRegister = vm::register,
-                onBack = { vm.authError = null; vm.authScreen = AuthScreen.Login },
+                onBack = { vm.openAuth(AuthScreen.Login) },
             )
+            AuthScreen.Verify -> {
+                val pending = vm.pendingCode
+                if (pending == null) {
+                    vm.openAuth(AuthScreen.Login)
+                } else {
+                    BackHandler { vm.cancelVerification() }
+                    VerifyCodeScreen(
+                        email = pending.email, isRegistration = pending.purpose == "register",
+                        resendAvailableAt = pending.resendAvailableAt, busy = vm.authBusy, error = vm.authError,
+                        notice = vm.authNotice, onVerify = vm::verifyCode, onResend = vm::resendCode,
+                        onBack = vm::cancelVerification,
+                    )
+                }
+            }
         }
         else -> MainShell(vm, profile)
     }
@@ -84,9 +112,13 @@ private fun MainShell(vm: AppViewModel, profile: bg.reuseai.app.data.ProfileDto)
     var chooser by remember { mutableStateOf(false) }
     var cameraUri by remember { mutableStateOf<Uri?>(null) }
 
+    var cameraFile by remember { mutableStateOf<File?>(null) }
+
     val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val uri = cameraUri
-        if (ok && uri != null) vm.analyze(uri)
+        val file = cameraFile
+        // Оригиналът (с EXIF/GPS) не остава в кеша след прочитане.
+        if (ok && uri != null) vm.analyze(uri) { file?.delete() } else file?.delete()
     }
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) vm.analyze(uri)
@@ -94,7 +126,8 @@ private fun MainShell(vm: AppViewModel, profile: bg.reuseai.app.data.ProfileDto)
 
     fun launchCamera() {
         val dir = File(context.cacheDir, "images").apply { mkdirs() }
-        val file = File.createTempFile("scan_", ".jpg", dir)
+        val file = File(dir, "scan_${UUID.randomUUID()}.jpg").apply { createNewFile() }
+        cameraFile = file
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         cameraUri = uri
         takePicture.launch(uri)
@@ -102,6 +135,12 @@ private fun MainShell(vm: AppViewModel, profile: bg.reuseai.app.data.ProfileDto)
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) launchCamera() else vm.scanError = bg.reuseai.app.data.ApiException(-1, "Без достъп до камерата можеш да избереш снимка от галерията.")
     }
+
+    val account = AccountActions(
+        optIn = profile.emailMarketingOptIn, busy = vm.accountBusy, message = vm.accountMessage,
+        deleteError = vm.deleteError, codeSent = vm.deleteCodeSent, onOptIn = vm::setEmailOptIn,
+        onSendDeleteCode = vm::sendDeleteCode, onDelete = vm::deleteAccount, onDismissDelete = vm::dismissDelete,
+    )
 
     BackHandler(enabled = vm.route == Route.Settings) { vm.route = Route.Profile }
     BackHandler(enabled = vm.route != Route.Home && vm.route != Route.Settings) { vm.route = Route.Home }
@@ -119,6 +158,9 @@ private fun MainShell(vm: AppViewModel, profile: bg.reuseai.app.data.ProfileDto)
                 Route.Home -> HomePhotoScreen(
                     profile = profile, scans = vm.scans, analyzing = vm.analyzing, scanError = vm.scanError,
                     onScan = { chooser = true }, onOpenScan = vm::openScan,
+                    scansLoading = vm.scansLoading, scansError = vm.scansError, scansHasNext = vm.scansHasNext,
+                    onReload = vm::loadScans, onLoadMore = vm::loadMoreScans,
+                    canRetryScan = vm.canRetryScan, onRetryScan = vm::retryScan,
                 )
                 Route.Ideas -> IdeasScreen(
                     scan = vm.currentScan, userTools = profile.tools, selectedIdeaId = vm.selectedIdeaId,
@@ -129,19 +171,28 @@ private fun MainShell(vm: AppViewModel, profile: bg.reuseai.app.data.ProfileDto)
                     posts = vm.posts, loading = vm.hubLoading, error = vm.hubError, category = vm.hubCategory,
                     onCategory = vm::selectHubCategory, onLike = vm::toggleLike, expandedId = vm.expandedPostId,
                     comments = vm.comments, commentsLoading = vm.commentsLoading, onToggleComments = vm::toggleComments,
-                    onSendComment = vm::sendComment,
+                    onSendComment = vm::sendComment, hasNext = vm.hubHasNext, onReload = vm::loadHub,
+                    onLoadMore = vm::loadMoreHub, likingIds = vm.likingIds, commentSending = vm.commentSending,
+                    commentsError = vm.commentsError, onReloadComments = vm::loadComments,
                 )
                 Route.Profile -> ProfileScreen(
                     profile = profile, busy = vm.profileBusy, message = vm.profileMessage, onSave = vm::saveProfile,
-                    onSettings = { vm.route = Route.Settings }, onLogout = vm::logout,
+                    onSettings = { vm.route = Route.Settings }, onLogout = vm::logout, account = account,
                 )
                 Route.Settings -> SettingsScreen(
                     profile = profile, settings = vm.settings, onSettings = vm::updateSettings, onCity = vm::saveProfile,
-                    onBack = { vm.route = Route.Profile },
+                    onBack = { vm.route = Route.Profile }, loaded = vm.settingsLoaded, busy = vm.settingsBusy,
+                    error = vm.settingsError, onReload = vm::loadSettings,
+                    cityBusy = vm.profileBusy, cityMessage = vm.profileMessage, account = account,
                 )
             }
             if (vm.analyzing) {
-                Box(Modifier.fillMaxSize().background(Linen.copy(alpha = 0.85f)), contentAlignment = Alignment.Center) {
+                // clickable поглъща докосванията, за да не се натискат бутони под покривалото.
+                Box(
+                    Modifier.fillMaxSize().background(Linen.copy(alpha = 0.85f))
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+                    contentAlignment = Alignment.Center,
+                ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Mascot(140.dp)
                         CircularProgressIndicator(color = ForestSage)
@@ -154,7 +205,7 @@ private fun MainShell(vm: AppViewModel, profile: bg.reuseai.app.data.ProfileDto)
             when (tab) {
                 Tab.Home -> vm.route = Route.Home
                 Tab.Ideas -> vm.route = Route.Ideas
-                Tab.Scan -> chooser = true
+                Tab.Scan -> if (!vm.analyzing) chooser = true
                 Tab.Hub -> { vm.route = Route.Hub; vm.loadHub() }
                 Tab.Profile -> { vm.route = Route.Profile; vm.refreshProfile() }
             }

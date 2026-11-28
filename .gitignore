@@ -34,3 +34,7 @@ Thumbs.db
 CREDENTIALS.txt
 backend-python/uploads/*
 !backend-python/uploads/.gitkeep
+
+# Database backups (contain personal data and password hashes - never commit)
+backups/
+.pytest_cache/

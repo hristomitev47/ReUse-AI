@@ -1,7 +1,7 @@
 @echo off
 rem ============================================================
 rem  ReUse AI - starts PostgreSQL + the FastAPI backend (port 8000)
-rem  1) creates .venv and installs requirements (first run only)
+rem  1) creates .venv and installs requirements (again when requirements.txt changes)
 rem  2) creates backend-python\.env with a random JWT_SECRET (first run only)
 rem  3) PostgreSQL, first match wins:
 rem       a) already listening on 127.0.0.1:5432  -> used as is
@@ -35,7 +35,9 @@ if not exist "%BACK%\.venv\Scripts\python.exe" (
   )
 )
 set "PY=%BACK%\.venv\Scripts\python.exe"
-if not exist "%BACK%\.venv\.deps_ok" (
+rem Reinstall when requirements.txt changed since the last successful install
+fc /b "%BACK%\requirements.txt" "%BACK%\.venv\.deps_ok" >nul 2>nul
+if errorlevel 1 (
   echo [*] Installing dependencies...
   "%PY%" -m pip install -q -r "%BACK%\requirements.txt"
   if errorlevel 1 (
@@ -43,7 +45,7 @@ if not exist "%BACK%\.venv\.deps_ok" (
     pause
     exit /b 1
   )
-  echo ok> "%BACK%\.venv\.deps_ok"
+  copy /y "%BACK%\requirements.txt" "%BACK%\.venv\.deps_ok" >nul
 )
 
 rem ---------- .env ----------
@@ -91,7 +93,8 @@ if errorlevel 1 (
 echo.
 echo [*] API running at http://127.0.0.1:8000   ^(docs: /docs^)
 echo     Admin login details: CREDENTIALS.txt
-"%PY%" -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+rem Hardened uvicorn options live in backend-python\app\serve.py (localhost only unless API_HOST is set)
+"%PY%" -m app.serve
 pause
 exit /b 0
 

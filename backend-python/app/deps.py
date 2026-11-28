@@ -29,6 +29,11 @@ def get_current_user(creds: HTTPAuthorizationCredentials | None = Depends(bearer
     return user
 
 
+def get_optional_user(creds: HTTPAuthorizationCredentials | None = Depends(bearer), db: Session = Depends(get_db)) -> User | None:
+    """За крайни точки, които работят и с имейл токен, и с вход. Невалиден Bearer токен пак е 401."""
+    return None if creds is None else get_current_user(creds, db)
+
+
 def require_admin(user: User = Depends(get_current_user)) -> User:
     """Ролята се чете от БАЗАТА, не от токена — промяната важи веднага."""
     if user.role != "admin":

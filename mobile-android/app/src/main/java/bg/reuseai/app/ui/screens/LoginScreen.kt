@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import bg.reuseai.app.ui.AuthScaffold
 import bg.reuseai.app.ui.ErrorBox
+import bg.reuseai.app.ui.LoadingState
 import bg.reuseai.app.ui.Mascot
 import bg.reuseai.app.ui.ReButton
 import bg.reuseai.app.ui.ReField
@@ -29,7 +30,7 @@ import bg.reuseai.app.ui.theme.TextMuted
 import bg.reuseai.app.ui.theme.TextPrimary
 
 @Composable
-fun LoginScreen(busy: Boolean, error: String?, onLogin: (String, String) -> Unit, onGoRegister: () -> Unit) {
+fun LoginScreen(busy: Boolean, error: String?, notice: String?, onLogin: (String, String) -> Unit, onGoRegister: () -> Unit) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
 
@@ -40,8 +41,10 @@ fun LoginScreen(busy: Boolean, error: String?, onLogin: (String, String) -> Unit
             Text("Дай втори живот на вещите си.", fontSize = 14.sp, color = TextMuted, textAlign = TextAlign.Center)
         }
         if (error != null) ErrorBox(error)
-        ReField(email, { email = it }, "Имейл", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email))
-        ReField(password, { password = it }, "Парола", password = true, keyboard = KeyboardOptions(keyboardType = KeyboardType.Password))
+        if (notice != null) Text(notice, fontSize = 14.sp, color = ForestSage)
+        if (busy) LoadingState("Влизам…")
+        ReField(email, { email = it.take(254) }, "Имейл", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email))
+        ReField(password, { password = it.take(72) }, "Парола", password = true, keyboard = KeyboardOptions(keyboardType = KeyboardType.Password))
         ReButton("Вход", onClick = { onLogin(email, password) }, enabled = email.isNotBlank() && password.isNotEmpty(), loading = busy)
         Text(
             "Нямаш профил? Регистрирай се",

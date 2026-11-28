@@ -4,23 +4,28 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, or_, select, text
-from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.orm import Session, contains_eager, joinedload, selectinload
 
+from .. import quota
+from ..cache import DASHBOARD, SYSTEM_SETTINGS, cache
+from ..config import get_settings
 from ..db import get_db
 from ..deps import require_admin
 from ..models import (
-    AdminModerationLog, AiIdea, DisposalGuideline, HubComment, HubPost, Profile, ScannedItem, SystemSetting, User, UserSettings,
+    AdminApplication, AdminModerationLog, AiIdea, AiUsageLog, DisposalGuideline, EmailVerificationCode, HubComment,
+    HubPost, HubPostLike, Profile, ScannedItem, SystemSetting, User, UserSettings,
 )
-from ..models import HubPostLike
-from ..schemas import AdminPostPatch, AdminUserPatch
+from ..pagination import PageParams, page_dict, page_params
+from ..sanitize import like_pattern
+from ..schemas import AdminPostPatch, AdminUserPatch, ApplicationPatch, SystemSettingsUpdate
 
 # Всички маршрути тук изискват администратор.
 router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(require_admin)])
 
-SETTING_KEYS = {"item_categories", "safety_rules", "cities"}
+SETTING_KEYS = ("item_categories", "safety_rules", "cities")
 
 
 def _count(db: Session, model) -> int:
@@ -31,46 +36,65 @@ def _log(db: Session, admin: User, action: str, *, post=None, user=None, reason=
     db.add(AdminModerationLog(admin_id=admin.id, action=action, target_post_id=post, target_user_id=user, reason=reason))
 
 
-@router.get("/dashboard")
-def dashboard(db: Session = Depends(get_db)):
+def _build_dashboard(db: Session) -> dict:
     week = datetime.now(timezone.utc) - timedelta(days=7)
+
+    def count(model, *where):
+        return select(func.count()).select_from(model).where(*where).scalar_subquery()
+
+    # Всички KPI с ЕДНА заявка.
+    kpis = db.execute(select(
+        count(User).label("users"),
+        count(Profile).label("profiles"),
+        count(ScannedItem).label("scans"),
+        count(AiIdea).label("ideas"),
+        count(HubPost).label("hub_posts"),
+        count(HubPost, HubPost.status == "pending").label("pending_posts"),
+        count(User, User.created_at >= week).label("new_users_7d"),
+        count(ScannedItem, ScannedItem.created_at >= week).label("new_scans_7d"),
+        count(AdminApplication, AdminApplication.status == "new").label("new_applications"),
+    )).one()
     top = db.execute(
-        select(ScannedItem.category, func.count().label("n")).group_by(ScannedItem.category).order_by(func.count().desc()).limit(6)
+        select(ScannedItem.category, func.count()).group_by(ScannedItem.category).order_by(func.count().desc()).limit(6)
     ).all()
     cities = db.execute(
-        select(Profile.city, func.count().label("n")).join(User, User.id == Profile.user_id)
-        .where(User.status == "active").group_by(Profile.city).order_by(func.count().desc()).limit(8)
+        select(Profile.city, func.count()).join(User, User.id == Profile.user_id)
+        .where(User.status == "active", Profile.city != "").group_by(Profile.city).order_by(func.count().desc()).limit(8)
     ).all()
     return {
-        "users": _count(db, User),
-        "profiles": _count(db, Profile),
-        "scans": _count(db, ScannedItem),
-        "ideas": _count(db, AiIdea),
-        "hub_posts": _count(db, HubPost),
-        "pending_posts": db.scalar(select(func.count()).select_from(HubPost).where(HubPost.status == "pending")) or 0,
-        "new_users_7d": db.scalar(select(func.count()).select_from(User).where(User.created_at >= week)) or 0,
-        "new_scans_7d": db.scalar(select(func.count()).select_from(ScannedItem).where(ScannedItem.created_at >= week)) or 0,
+        **kpis._asdict(),
         "top_categories": [{"category": c, "count": n} for c, n in top],
         "active_cities": [{"city": c, "count": n} for c, n in cities],
+        "ai_usage": quota.usage_summary(db),
     }
 
 
+@router.get("/dashboard")
+def dashboard(db: Session = Depends(get_db)):
+    return cache.get_or_set(DASHBOARD, get_settings().cache_ttl_seconds, lambda: _build_dashboard(db))
+
+
 @router.get("/users")
-def list_users(q: str | None = None, limit: int = 100, offset: int = 0, db: Session = Depends(get_db)):
-    stmt = select(User).options(joinedload(User.profile)).join(Profile, Profile.user_id == User.id)
-    if q and q.strip():
-        like = f"%{q.strip()[:60]}%"
-        stmt = stmt.where(or_(User.email.ilike(like), Profile.display_name.ilike(like), Profile.city.ilike(like)))
-    rows = db.scalars(stmt.order_by(User.created_at.desc()).limit(max(1, min(limit, 500))).offset(max(offset, 0))).unique().all()
-    return [
+def list_users(q: str | None = None, paging: PageParams = Depends(page_params), db: Session = Depends(get_db)):
+    filters = []
+    like = like_pattern(q) if q else None
+    if like:
+        filters.append(or_(*(col.ilike(like, escape="\\") for col in (User.email, Profile.display_name, Profile.city))))
+    base = select(User).join(User.profile).where(*filters)
+    total = db.scalar(select(func.count()).select_from(base.subquery())) or 0
+    rows = db.scalars(
+        base.options(contains_eager(User.profile)).order_by(User.created_at.desc(), User.id)
+        .limit(paging.limit).offset(paging.offset)
+    ).all()
+    return page_dict([
         {
             "user_id": str(u.id), "email": u.email, "role": u.role, "status": u.status, "is_verified": u.is_verified,
-            "created_at": u.created_at, "last_login_at": u.last_login_at,
-            "display_name": u.profile.display_name, "city": u.profile.city, "neighborhood": u.profile.neighborhood,
+            "email_verified": u.email_verified, "created_at": u.created_at, "last_login_at": u.last_login_at,
+            "display_name": u.profile.display_name, "city": u.profile.city,
             "eco_level": u.profile.eco_level, "kg_saved": float(u.profile.kg_saved), "tools": list(u.profile.tools or []),
         }
         for u in rows
-    ]
+    ], total, paging)
 
 
 @router.patch("/users/{user_id}")
@@ -90,17 +114,19 @@ def patch_user(user_id: uuid.UUID, body: AdminUserPatch, admin: User = Depends(r
         user.profile.eco_level = body.eco_level
         _log(db, admin, "edit_user", user=user.id, reason=body.reason or f"eco_level={body.eco_level}")
     db.commit()
+    cache.invalidate(DASHBOARD)
     return {"user_id": str(user.id), "status": user.status, "is_verified": user.is_verified, "eco_level": user.profile.eco_level}
 
 
 @router.get("/hub-posts")
-def admin_posts(status: str | None = None, db: Session = Depends(get_db)):
-    stmt = select(HubPost).options(
-        joinedload(HubPost.author).joinedload(User.profile), joinedload(HubPost.idea).joinedload(AiIdea.scan)
-    ).order_by(HubPost.created_at.desc()).limit(200)
-    if status in ("pending", "approved", "featured", "removed"):
-        stmt = stmt.where(HubPost.status == status)
-    return [
+def admin_posts(status: str | None = None, paging: PageParams = Depends(page_params), db: Session = Depends(get_db)):
+    filters = [HubPost.status == status] if status in ("pending", "approved", "featured", "removed") else []
+    total = db.scalar(select(func.count()).select_from(HubPost).where(*filters)) or 0
+    rows = db.scalars(
+        select(HubPost).options(joinedload(HubPost.author).joinedload(User.profile), joinedload(HubPost.idea).joinedload(AiIdea.scan))
+        .where(*filters).order_by(HubPost.created_at.desc(), HubPost.id).limit(paging.limit).offset(paging.offset)
+    ).unique().all()
+    return page_dict([
         {
             "id": str(p.id), "status": p.status, "category": p.category, "caption": p.caption,
             "author_name": p.author.profile.display_name, "author_city": p.author.profile.city,
@@ -108,8 +134,8 @@ def admin_posts(status: str | None = None, db: Session = Depends(get_db)):
             "est_minutes": p.idea.est_minutes, "item_title": p.idea.scan.title, "photo_url": p.idea.scan.photo_url,
             "likes_count": p.likes_count, "comments_count": p.comments_count, "created_at": p.created_at,
         }
-        for p in db.scalars(stmt).unique().all()
-    ]
+        for p in rows
+    ], total, paging)
 
 
 @router.patch("/hub-posts/{post_id}")
@@ -121,16 +147,18 @@ def patch_post(post_id: uuid.UUID, body: AdminPostPatch, admin: User = Depends(r
     post.status = new_status
     _log(db, admin, body.action, post=post.id, reason=body.reason)
     db.commit()
+    cache.invalidate(DASHBOARD)
     return {"id": str(post.id), "status": post.status}
 
 
 @router.get("/scans")
-def admin_scans(limit: int = 100, db: Session = Depends(get_db)):
+def admin_scans(paging: PageParams = Depends(page_params), db: Session = Depends(get_db)):
+    total = _count(db, ScannedItem)
     rows = db.scalars(
         select(ScannedItem).options(joinedload(ScannedItem.user).joinedload(User.profile), selectinload(ScannedItem.ideas))
-        .order_by(ScannedItem.created_at.desc()).limit(max(1, min(limit, 300)))
+        .order_by(ScannedItem.created_at.desc(), ScannedItem.id).limit(paging.limit).offset(paging.offset)
     ).unique().all()
-    return [
+    return page_dict([
         {
             "id": str(s.id), "title": s.title, "category": s.category, "materials": list(s.materials or []),
             "repairability": s.repairability, "safety_flags": list(s.safety_flags or []), "photo_url": s.photo_url,
@@ -139,11 +167,10 @@ def admin_scans(limit: int = 100, db: Session = Depends(get_db)):
             "ideas": [{"kind": i.kind, "title": i.title, "difficulty": i.difficulty} for i in s.ideas],
         }
         for s in rows
-    ]
+    ], total, paging)
 
 
-@router.get("/settings")
-def get_system_settings(db: Session = Depends(get_db)):
+def _read_system_settings(db: Session) -> dict:
     values = {r.key: r.value for r in db.scalars(select(SystemSetting))}
     guidelines = db.scalars(select(DisposalGuideline).order_by(DisposalGuideline.city, DisposalGuideline.material)).all()
     return {
@@ -152,16 +179,14 @@ def get_system_settings(db: Session = Depends(get_db)):
     }
 
 
+@router.get("/settings")
+def get_system_settings(db: Session = Depends(get_db)):
+    return cache.get_or_set(SYSTEM_SETTINGS, get_settings().cache_ttl_seconds, lambda: _read_system_settings(db))
+
+
 @router.put("/settings")
-def put_system_settings(payload: dict[str, Any] = Body(...), db: Session = Depends(get_db)):
-    unknown = set(payload) - SETTING_KEYS
-    if unknown:
-        raise HTTPException(status_code=422, detail=f"Непознати ключове: {', '.join(sorted(unknown))}")
-    for key, value in payload.items():
-        if not isinstance(value, list) or len(value) > 200:
-            raise HTTPException(status_code=422, detail=f"'{key}' трябва да е списък (до 200 елемента).")
-        if key == "cities" and not all(isinstance(v, str) and 0 < len(v) <= 80 for v in value):
-            raise HTTPException(status_code=422, detail="Градовете трябва да са текст до 80 символа.")
+def put_system_settings(payload: SystemSettingsUpdate, db: Session = Depends(get_db)):
+    for key, value in payload.model_dump(exclude_none=True).items():  # само трите ключа от модела
         row = db.get(SystemSetting, key)
         if row:
             row.value = value
@@ -169,12 +194,14 @@ def put_system_settings(payload: dict[str, Any] = Body(...), db: Session = Depen
         else:
             db.add(SystemSetting(key=key, value=value))
     db.commit()
+    cache.invalidate(SYSTEM_SETTINGS)
     return get_system_settings(db)
 
 
 @router.get("/db-status")
 def db_status(db: Session = Depends(get_db)):
-    models = [User, Profile, UserSettings, ScannedItem, AiIdea, HubPost, HubPostLike, HubComment, AdminModerationLog, SystemSetting, DisposalGuideline]
+    models = [User, Profile, UserSettings, ScannedItem, AiIdea, HubPost, HubPostLike, HubComment, AdminModerationLog,
+              SystemSetting, DisposalGuideline, AiUsageLog, EmailVerificationCode, AdminApplication]
     version = db.scalar(text("select version()"))
     return {
         "version": version,
@@ -184,7 +211,7 @@ def db_status(db: Session = Depends(get_db)):
 
 def _safe(v: Any) -> str:
     s = "" if v is None else str(v)
-    return "'" + s if s[:1] in ("=", "+", "-", "@") else s  # защита от CSV/Excel formula injection
+    return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s  # защита от CSV/Excel formula injection
 
 
 @router.get("/export/csv")
@@ -215,3 +242,47 @@ def export_csv(db: Session = Depends(get_db)):
         iter([data]), media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="reuse-ai-export.csv"'},
     )
+
+
+# ---------------------------------------------------------------- кандидатури от публичния сайт
+@router.get("/applications")
+def list_applications(status: str | None = None, paging: PageParams = Depends(page_params), db: Session = Depends(get_db)):
+    filters = [AdminApplication.status == status] if status in ("new", "reviewing", "approved", "rejected") else []
+    total = db.scalar(select(func.count()).select_from(AdminApplication).where(*filters)) or 0
+    rows = db.scalars(
+        select(AdminApplication).where(*filters).order_by(AdminApplication.created_at.desc(), AdminApplication.id)
+        .limit(paging.limit).offset(paging.offset)
+    ).all()
+    return page_dict([
+        {
+            "id": str(a.id), "full_name": a.full_name, "email": a.email, "city": a.city, "reason": a.reason,
+            "experience": a.experience, "status": a.status, "created_at": a.created_at,
+        }
+        for a in rows
+    ], total, paging)
+
+
+def _application(db: Session, application_id: uuid.UUID) -> AdminApplication:
+    row = db.get(AdminApplication, application_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Кандидатурата не е намерена.")
+    return row
+
+
+@router.patch("/applications/{application_id}")
+def patch_application(application_id: uuid.UUID, body: ApplicationPatch, db: Session = Depends(get_db)):
+    """Само статус. Одобрението НЕ дава права — роля се сменя отделно и съзнателно."""
+    row = _application(db, application_id)
+    row.status = body.status
+    db.commit()
+    cache.invalidate(DASHBOARD)
+    return {"id": str(row.id), "status": row.status}
+
+
+@router.delete("/applications/{application_id}")
+def delete_application(application_id: uuid.UUID, db: Session = Depends(get_db)):
+    """За искания по GDPR от кандидати без профил."""
+    db.delete(_application(db, application_id))
+    db.commit()
+    cache.invalidate(DASHBOARD)
+    return {"deleted": True}

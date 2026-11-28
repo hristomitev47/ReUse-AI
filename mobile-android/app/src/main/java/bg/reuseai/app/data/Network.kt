@@ -2,6 +2,7 @@ package bg.reuseai.app.data
 
 import bg.reuseai.app.BuildConfig
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -16,6 +17,8 @@ import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.HTTP
+import retrofit2.http.Header
 import retrofit2.http.Multipart
 import retrofit2.http.POST
 import retrofit2.http.PUT
@@ -23,19 +26,34 @@ import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
 
+const val PAGE_SIZE = 20
+
 interface ApiService {
-    @POST("api/auth/register") suspend fun register(@Body body: RegisterRequest): TokenDto
-    @POST("api/auth/login") suspend fun login(@Body body: LoginRequest): TokenDto
+    @POST("api/auth/register") suspend fun register(@Body body: RegisterRequest): AuthStepDto
+    @POST("api/auth/login") suspend fun login(@Body body: LoginRequest): AuthStepDto
+    @POST("api/auth/verify-register") suspend fun verifyRegister(@Body body: VerifyRequest): TokenDto
+    @POST("api/auth/verify-login") suspend fun verifyLogin(@Body body: VerifyRequest): TokenDto
+    @POST("api/auth/resend-code") suspend fun resendCode(@Body body: ResendRequest): AuthStepDto
+    @POST("api/auth/unsubscribe") suspend fun setEmailOptIn(@Body body: OptInRequest): OptInDto
+    @POST("api/profile/me/delete-code") suspend fun deleteCode(): SentDto
+    @HTTP(method = "DELETE", path = "api/profile/me", hasBody = true)
+    suspend fun deleteAccount(@Body body: DeleteAccountRequest): DeletedDto
     @GET("api/auth/me") suspend fun me(): ProfileDto
 
     @Multipart
-    @POST("api/scans/analyze") suspend fun analyze(@Part file: MultipartBody.Part): ScanDto
-    @GET("api/scans/my") suspend fun myScans(): List<ScanDto>
+    @POST("api/scans/analyze")
+    suspend fun analyze(@Header("Idempotency-Key") key: String, @Part file: MultipartBody.Part): ScanDto
+    @GET("api/scans/my") suspend fun myScans(@Query("page") page: Int, @Query("limit") limit: Int): PageDto<ScanDto>
 
-    @GET("api/hub/posts") suspend fun posts(@Query("category") category: String?, @Query("q") q: String?): List<PostDto>
-    @POST("api/hub/posts") suspend fun createPost(@Body body: PostCreate): PostDto
+    @GET("api/hub/posts")
+    suspend fun posts(
+        @Query("category") category: String?, @Query("q") q: String?,
+        @Query("page") page: Int, @Query("limit") limit: Int,
+    ): PageDto<PostDto>
+    @POST("api/hub/posts") suspend fun createPost(@Header("Idempotency-Key") key: String, @Body body: PostCreate): PostDto
     @POST("api/hub/posts/{id}/like") suspend fun like(@Path("id") id: String): LikeDto
     @GET("api/hub/posts/{id}/comments") suspend fun comments(@Path("id") id: String): List<CommentDto>
     @POST("api/hub/posts/{id}/comments") suspend fun addComment(@Path("id") id: String, @Body body: CommentCreate): CommentDto
@@ -55,16 +73,19 @@ object Net {
 
     val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false; encodeDefaults = true }
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(120, TimeUnit.SECONDS) // AI анализът може да отнеме време
-        .writeTimeout(60, TimeUnit.SECONDS)
+    // Сървърът прекъсва AI след 25 s; клиентът чака малко повече, но никога безкрайно.
+    internal val client = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(40, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(60, TimeUnit.SECONDS)
         .addInterceptor { chain ->
             val t = token
             val req = if (t != null) chain.request().newBuilder().header("Authorization", "Bearer $t").build() else chain.request()
             chain.proceed(req)
         }
         .apply {
+            // BASIC: само метод и адрес — без заглавки (токен) и тела (пароли).
             if (BuildConfig.DEBUG) addInterceptor(HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC })
         }
         .build()
@@ -82,7 +103,9 @@ object Net {
     fun toApiException(e: Throwable): ApiException = when (e) {
         is ApiException -> e
         is HttpException -> parseHttp(e)
+        is InterruptedIOException -> ApiException(0, "Сървърът не отговори навреме. Опитай пак.") // вкл. SocketTimeoutException
         is IOException -> ApiException(0, "Няма връзка със сървъра. Провери дали бекендът работи (start-backend.bat) и опитай пак.")
+        is SerializationException -> ApiException(-1, "Сървърът върна неразбираем отговор.")
         else -> ApiException(-1, "Възникна неочаквана грешка.")
     }
 
@@ -104,6 +127,14 @@ object Net {
                 msg = errors.joinToString("\n") { ((it as? JsonObject)?.get("message") as? JsonPrimitive)?.contentOrNull.orEmpty() }
             }
         } catch (_: Exception) { /* празно/не-JSON тяло */ }
+        val retryAfter = e.response()?.headers()?.get("Retry-After")?.toIntOrNull()
+        if (e.code() == 429 && retryAfter != null) msg += " (опитай след ${waitText(retryAfter)})"
         return ApiException(e.code(), msg, ai)
+    }
+
+    internal fun waitText(seconds: Int): String = when {
+        seconds < 120 -> "$seconds сек."
+        seconds < 7200 -> "${seconds / 60} мин."
+        else -> "${seconds / 3600} часа"
     }
 }
