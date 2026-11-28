@@ -143,6 +143,7 @@ class AdminRequestIn(In):
     city: City = ""
     reason: LongReason
     experience: Experience = ""
+    turnstile_token: str | None = Field(default=None, max_length=2048)
 
     @field_validator("full_name", "city")
     @classmethod

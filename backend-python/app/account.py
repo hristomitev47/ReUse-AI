@@ -1,32 +1,14 @@
 """Пълно изтриване на профил: редове в SQL (каскадно) + качените файлове + поправка на броячите."""
-import logging
-from pathlib import Path
-
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
-from .config import get_settings
+from . import photos
 from .models import AdminApplication, HubComment, HubPost, HubPostLike, ScannedItem, User
-
-log = logging.getLogger("reuse_ai.account")
-
-
-def _remove_files(urls: list[str]) -> None:
-    root = get_settings().upload_path
-    for url in urls:
-        name = Path(url).name
-        if url != f"/uploads/{name}":  # само файлове директно в нашата папка
-            continue
-        try:
-            (root / name).unlink(missing_ok=True)
-        except OSError:
-            log.error("Файл от изтрит профил не можа да бъде премахнат: %s", name)
-
 
 def delete_account(db: Session, user: User) -> None:
     """Изисква вече проверена самоличност. Вдига IntegrityError, ако има записи, които не позволяват изтриване."""
-    user_id, email, verified = user.id, user.email.lower(), user.email_verified
-    photos = [u for u in db.scalars(select(ScannedItem.photo_url).where(ScannedItem.user_id == user_id)) if u]
+    user_id, email_index, verified = user.id, user.email_blind_index, user.email_verified
+    files = db.execute(select(ScannedItem.photo_file, ScannedItem.public_photo_url).where(ScannedItem.user_id == user_id)).all()
     # Чужди публикации, чиито броячи ще се променят.
     touched = set(db.scalars(select(HubPostLike.post_id).where(HubPostLike.user_id == user_id)))
     touched |= set(db.scalars(select(HubComment.post_id).where(HubComment.author_id == user_id)))
@@ -36,7 +18,7 @@ def delete_account(db: Session, user: User) -> None:
     # ai_usage_logs остават анонимни (user_id -> NULL), за да не се нулират таваните за разход.
     db.execute(delete(User).where(User.id == user_id))
     if verified:  # имейлът е доказано негов -> и кандидатурите от сайта с него
-        db.execute(delete(AdminApplication).where(func.lower(AdminApplication.email) == email))
+        db.execute(delete(AdminApplication).where(AdminApplication.email_blind_index == email_index))
     if touched:
         db.execute(update(HubPost).where(HubPost.id.in_(touched)).values(
             likes_count=select(func.count()).select_from(HubPostLike).where(HubPostLike.post_id == HubPost.id).scalar_subquery(),
@@ -44,4 +26,5 @@ def delete_account(db: Session, user: User) -> None:
             .where(HubComment.post_id == HubPost.id, HubComment.is_removed.is_(False)).scalar_subquery(),
         ).execution_options(synchronize_session=False))
     db.commit()
-    _remove_files(photos)  # след commit: при отказана транзакция файловете остават
+    for photo_file, public_url in files:  # след commit: при отказана транзакция файловете остават
+        photos.delete_files(photo_file, public_url)

@@ -22,6 +22,13 @@ SEED = (ROOT / "database" / "seed.sql").read_text(encoding="utf-8")
 PROFILE_SQL = "SELECT u.*, p.* FROM users u LEFT JOIN profiles p ON p.user_id = u.id ORDER BY u.id"
 
 
+def load_demo(con) -> None:
+    con.execute(SCHEMA)
+    con.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT")  # както init_db преди seed.sql
+    con.execute("ALTER TABLE profiles ADD COLUMN IF NOT EXISTS bio TEXT")
+    con.execute(SEED)
+
+
 def connect(url: str) -> psycopg.Connection:
     u = make_url(url)
     return psycopg.connect(host=u.host, port=u.port or 5432, user=u.username, password=u.password, dbname=u.database,
@@ -73,7 +80,10 @@ def test_live_database_backup_restores_identically(temp_db, tmp_path):
         expected_profiles = live.execute(PROFILE_SQL).fetchall()
         live.rollback()
 
-    assert db_backup.is_complete_dump(dump) and dump.name.startswith("reuse_ai_")
+    raw = dump.read_bytes()
+    assert dump.name.startswith("reuse_ai_") and dump.name.endswith(".sql.enc") and raw.startswith(b"RAIBK1")
+    assert b"CREATE TABLE" not in raw and b"@example" not in raw  # архивът е нечетим
+    assert db_backup.is_complete_dump(db_backup.read_dump(dump))
     target = temp_db()
     db_backup.restore(target, dump)
 
@@ -114,15 +124,14 @@ def bat(name: str, url: str, *args: str) -> subprocess.CompletedProcess:
 def test_bat_scripts_recover_lost_data(temp_db):
     url = temp_db()
     with connect(url) as con:
-        con.execute(SCHEMA)
-        con.execute(SEED)
+        load_demo(con)
     with connect(url) as con:
         original = fingerprint(con)
-    existing = set(db_backup.BACKUP_DIR.glob("*.sql"))
+    existing = set(db_backup.BACKUP_DIR.glob("*.sql.enc"))
     try:
         done = bat("backup-db.bat", url)
         assert done.returncode == 0, done.stdout + done.stderr
-        (dump,) = set(db_backup.BACKUP_DIR.glob("*.sql")) - existing
+        (dump,) = set(db_backup.BACKUP_DIR.glob("*.sql.enc")) - existing
 
         with connect(url) as con:  # "катастрофа": изтрити и променени данни + нова таблица
             con.execute("DELETE FROM hub_posts")
@@ -140,27 +149,30 @@ def test_bat_scripts_recover_lost_data(temp_db):
         assert restored.returncode == 0, restored.stdout + restored.stderr
         with connect(url) as con:
             assert fingerprint(con) == original
-        assert any(p.name.startswith("pre_restore_") for p in set(db_backup.BACKUP_DIR.glob("*.sql")) - existing)
+        assert any(p.name.startswith("pre_restore_") for p in set(db_backup.BACKUP_DIR.glob("*.sql.enc")) - existing)
     finally:
-        for created in set(db_backup.BACKUP_DIR.glob("*.sql")) - existing:
+        for created in set(db_backup.BACKUP_DIR.glob("*.sql.enc")) - existing:
             created.unlink()
 
 
 def test_broken_or_foreign_files_are_refused_and_nothing_changes(temp_db, tmp_path):
     url = temp_db()
     with connect(url) as con:
-        con.execute(SCHEMA)
-        con.execute(SEED)
+        load_demo(con)
     with connect(url) as con:
         original = fingerprint(con)
 
     truncated = tmp_path / "truncated.sql"
     full = db_backup.backup(url, out_dir=tmp_path)
-    truncated.write_bytes(full.read_bytes()[: full.stat().st_size // 2])
+    truncated.write_bytes(db_backup.read_dump(full)[: len(db_backup.read_dump(full)) // 2])
+    tampered = tmp_path / "tampered.sql.enc"
+    blob = bytearray(full.read_bytes())
+    blob[len(blob) // 2] ^= 1
+    tampered.write_bytes(bytes(blob))
     failing = tmp_path / "failing.sql"
     failing.write_text("SELECT no_such_function();\n-- PostgreSQL database dump complete\n", encoding="utf-8")
 
-    for bad in (truncated, tmp_path / "missing.sql", failing):
+    for bad in (truncated, tampered, tmp_path / "missing.sql", failing):
         with pytest.raises(db_backup.BackupError):
             db_backup.restore(url, bad)
         with connect(url) as con:
@@ -170,9 +182,9 @@ def test_broken_or_foreign_files_are_refused_and_nothing_changes(temp_db, tmp_pa
 def test_password_is_never_on_the_command_line(monkeypatch, tmp_path):
     seen = []
 
-    def fake_run(command, env):
+    def fake_run(command, env, data=None):
         seen.append((command, env))
-        Path(command[command.index("-f") + 1]).write_text("x", encoding="utf-8")
+        return b"x"
 
     monkeypatch.setattr(db_backup, "_run", fake_run)
     db_backup.backup("postgresql+psycopg://user:p%40ss-secret@127.0.0.1:5432/db", out_dir=tmp_path)

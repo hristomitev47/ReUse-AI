@@ -48,6 +48,7 @@ export function requestErrorText(status: number, retryAfter: string | null): str
     return `Твърде много опити.${wait}`
   }
   if (status === 400) return 'Невалиден или повреден линк.'
+  if (status === 403) return 'Проверката „не съм робот“ не мина. Опитай пак.'
   if (status === 422) return 'Провери полетата — сървърът не прие някоя стойност.'
   return 'Сървърът не отговаря в момента. Опитай пак след малко.'
 }
@@ -75,6 +76,12 @@ export function parseApkInfo(data: unknown): ApkInfo | null {
 /** Билд, сочещ към адрес, който съществува само при разработка. */
 export function isLocalOnlyApi(apiUrl: string): boolean {
   return ['10.0.2.2', '127.0.0.1', 'localhost', '.example'].some((part) => apiUrl.includes(part))
+}
+
+/** Официалният тестов ключ на Cloudflare (винаги минава) — само в режим за разработка. */
+export const TURNSTILE_TEST_SITE_KEY = '1x00000000000000000000AA'
+export function turnstileSiteKey(configured: string | undefined, dev: boolean): string | null {
+  return configured?.trim() || (dev ? TURNSTILE_TEST_SITE_KEY : null)
 }
 
 export const formatBytes = (bytes: number) => `${(bytes / 1024 / 1024).toLocaleString('bg-BG', { maximumFractionDigits: 1 })} MB`

@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -82,7 +83,9 @@ object Net {
         .callTimeout(60, TimeUnit.SECONDS)
         .addInterceptor { chain ->
             val t = token
-            val req = if (t != null) chain.request().newBuilder().header("Authorization", "Bearer $t").build() else chain.request()
+            val api = BuildConfig.BASE_URL.toHttpUrl()
+            val ours = chain.request().url.host == api.host && chain.request().url.port == api.port
+            val req = if (t != null && ours) chain.request().newBuilder().header("Authorization", "Bearer $t").build() else chain.request()
             chain.proceed(req)
         }
         .apply {

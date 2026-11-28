@@ -4,7 +4,7 @@ import uuid
 from sqlalchemy import text
 
 from app.db import engine
-from conftest import PASSWORD, UPLOAD_DIR, fake_ai_json, image_bytes, last_code, upcycle_id
+from conftest import PASSWORD, fake_ai_json, image_bytes, last_code, stored_photo, upcycle_id
 
 
 def one(sql, **params):
@@ -27,7 +27,7 @@ def test_register_scan_share_like_moderate_edit_delete(client, make_user, ai_on,
 
     # сканиране с фалшиво AI зрение
     scan = client.post("/api/scans/analyze", headers=me, files={"file": ("a.jpg", image_bytes(), "image/jpeg")}).json()
-    photo = UPLOAD_DIR / scan["photo_url"].rsplit("/", 1)[1]
+    photo = stored_photo(scan["id"])
     assert photo.exists() and len([i for i in scan["ideas"] if i["kind"] == "upcycle"]) == 3
     assert client.get("/api/scans/my", headers=me).json()["total"] == 1
 

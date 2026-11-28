@@ -124,6 +124,14 @@ ReUse AI/
     Проверено: backend 447; на живо Android 29/29, админ 17/17, сайт 21/21 (фалшиво AI, без имейли).
     НЕ работи още: Gmail SMTP (паролата); без GEMINI_API_KEY; известия няма.
 
+[10] Криптиране и Cloudflare (28.11.2026) — подробности в README.md
+    AES-256-GCM за имейл/био/кандидатури + blind index; криптирани снимки и архиви; Keystore токен в Android; админ
+    токен само в паметта; wrangler.jsonc, _headers, Turnstile, CORS шаблони, CF-Connecting-IP, HSTS, tunnel скрипт.
+    Проверено: backend 483; миграция репетирана върху копие на живата база; Android 31/31 на емулатор; Turnstile с
+    тестовите ключове на Cloudflare; wrangler deploy --dry-run.
+    НЕ е проверено: истински deploy и тунел; release APK.
+    НАПОМНЯНЕ: пази копие на ключовете от backend-python\.env; синхронизирай website/ в ../ReUse-AI-Website/.
+
 ПРОВЕРЕНО
 ---------
   + Бекенд срещу реален PostgreSQL: схема + seed се прилагат; тествани ~30 заявки (вход, регистрация, профил,

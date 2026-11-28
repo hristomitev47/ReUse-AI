@@ -7,6 +7,7 @@ from sqlalchemy.exc import OperationalError
 
 from .config import BASE_DIR, get_settings
 from .db import engine
+from .migrate_encryption import add_seed_staging_columns, migrate
 
 log = logging.getLogger("reuse_ai.init_db")
 DB_DIR = BASE_DIR.parent / "database"
@@ -38,7 +39,9 @@ def init_db(seed: bool | None = None) -> None:
         _run_script(DB_DIR / "schema.sql")
         # Само в празна база: изтрит профил не бива да "възкръсва" при следващ старт.
         if seed and _is_empty():
+            add_seed_staging_columns()
             _run_script(DB_DIR / "seed.sql")
+        migrate()  # криптира демо/заварени редове и маха колоните в чист вид
     except (OperationalError, psycopg.OperationalError) as e:
         raise RuntimeError(
             "Няма връзка с PostgreSQL. Провери DATABASE_URL в backend-python/.env и дали базата работи "

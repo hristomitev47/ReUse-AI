@@ -2,21 +2,21 @@ import { TimeoutError, TtlCache, errorMessage, fetchWithTimeout, safeJsonParse }
 
 export const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://127.0.0.1:8000'
 
-const KEY = 'reuseai_admin_token'
 const TIMEOUT_MS = 25_000
 const EXPORT_TIMEOUT_MS = 60_000
 const cache = new TtlCache(15_000)
 
-// sessionStorage: токенът живее само докато прозорецът е отворен и не се пази на диска.
+// Токенът живее САМО в паметта: никога не се записва на диска. Презареждане/затваряне = нов вход.
+let token: string | null = null
 export const session = {
-  get: () => sessionStorage.getItem(KEY),
+  get: () => token,
   set: (t: string) => {
     cache.clear()
-    sessionStorage.setItem(KEY, t)
+    token = t
   },
   clear: () => {
     cache.clear() // чужди данни не остават след изход
-    sessionStorage.removeItem(KEY)
+    token = null
   },
 }
 
@@ -119,5 +119,6 @@ export const adminVerifyCode = async (email: string, code: string) =>
 export const adminResendCode = async (email: string) =>
   (await api.send<CodeSent>('POST', '/api/auth/resend-code', { email, purpose: 'login' })).resend_after_seconds
 
-// Само пътища към качени снимки на нашия бекенд.
-export const photoUrl = (p: string | null) => (p && p.startsWith('/uploads/') ? `${API_URL}${p}` : null)
+// Само пътища към снимки на нашия бекенд: публични (/uploads/) или частни (изискват токена).
+export const publicPhotoUrl = (p: string | null) => (p && p.startsWith('/uploads/') ? `${API_URL}${p}` : null)
+export const isPrivatePhoto = (p: string | null): p is string => !!p && p.startsWith('/api/scans/')

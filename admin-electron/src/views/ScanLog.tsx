@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { Flag, Image } from 'lucide-react'
-import { api, photoUrl } from '../api'
+import { api } from '../api'
 import type { Page } from '../api'
 import { CATEGORY_BG, EmptyState, ErrorBanner, Pager, Spinner, ViewHeader, fmtDate, useClampPage, useLoad } from '../hooks'
+import Photo from '../Photo'
 import { Badge, Td, Th } from '../ui'
 
 interface S {
@@ -31,10 +32,9 @@ export default function ScanLog() {
             </thead>
             <tbody className="divide-y divide-line">
               {data.items.map((s) => {
-                const img = photoUrl(s.photo_url)
                 return (
                   <tr key={s.id} className="align-top">
-                    <Td>{img ? <img src={img} alt="" className="h-11 w-11 rounded-lg object-cover" /> : <span className="grid h-11 w-11 place-items-center rounded-lg bg-surface text-muted"><Image size={18} /></span>}</Td>
+                    <Td><Photo path={s.photo_url} className="h-11 w-11 rounded-lg object-cover" fallback={<span className="grid h-11 w-11 place-items-center rounded-lg bg-surface text-muted"><Image size={18} /></span>} /></Td>
                     <Td><p className="font-semibold">{s.title}</p><p className="text-xs text-muted">{CATEGORY_BG[s.category] ?? s.category}</p></Td>
                     <Td>{s.user_name}<p className="text-xs text-muted">{s.user_city}</p></Td>
                     <Td className="text-muted">{s.materials.join(', ') || '—'}</Td>

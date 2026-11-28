@@ -9,7 +9,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.orm import Session, contains_eager, joinedload, selectinload
 
-from .. import quota
+from .. import crypto, photos, quota
 from ..cache import DASHBOARD, PUBLIC_CONFIG, SYSTEM_SETTINGS, cache
 from ..config import get_settings
 from ..db import get_db
@@ -19,7 +19,7 @@ from ..models import (
     HubPost, HubPostLike, Profile, ScannedItem, SystemSetting, User, UserSettings,
 )
 from ..pagination import PageParams, page_dict, page_params
-from ..sanitize import like_pattern
+from ..sanitize import clean_text, like_pattern
 from ..schemas import AdminPostPatch, AdminUserPatch, ApplicationPatch, SystemSettingsUpdate
 
 # Всички маршрути тук изискват администратор.
@@ -78,8 +78,11 @@ def dashboard(db: Session = Depends(get_db)):
 def list_users(q: str | None = None, paging: PageParams = Depends(page_params), db: Session = Depends(get_db)):
     filters = []
     like = like_pattern(q) if q else None
-    if like:
-        filters.append(or_(*(col.ilike(like, escape="\\") for col in (User.email, Profile.display_name, Profile.city))))
+    if like:  # имейлът е криптиран: търси се само ЦЕЛИЯТ адрес (blind index); име и град — частично
+        matches = [col.ilike(like, escape="\\") for col in (Profile.display_name, Profile.city)]
+        if "@" in q:
+            matches.append(User.email_blind_index == crypto.blind_index(clean_text(q)[:254]))
+        filters.append(or_(*matches))
     base = select(User).join(User.profile).where(*filters)
     total = db.scalar(select(func.count()).select_from(base.subquery())) or 0
     rows = db.scalars(
@@ -131,7 +134,8 @@ def admin_posts(status: str | None = None, paging: PageParams = Depends(page_par
             "id": str(p.id), "status": p.status, "category": p.category, "caption": p.caption,
             "author_name": p.author.profile.display_name, "author_city": p.author.profile.city,
             "idea_title": p.idea.title, "idea_kind": p.idea.kind, "difficulty": p.idea.difficulty,
-            "est_minutes": p.idea.est_minutes, "item_title": p.idea.scan.title, "photo_url": p.idea.scan.photo_url,
+            "est_minutes": p.idea.est_minutes, "item_title": p.idea.scan.title,
+            "photo_url": p.idea.scan.public_photo_url or p.idea.scan.photo_url,
             "likes_count": p.likes_count, "comments_count": p.comments_count, "created_at": p.created_at,
         }
         for p in rows
@@ -146,6 +150,8 @@ def patch_post(post_id: uuid.UUID, body: AdminPostPatch, admin: User = Depends(r
     new_status = {"approve": "approved", "feature": "featured", "remove": "removed", "restore": "approved"}[body.action]
     post.status = new_status
     _log(db, admin, body.action, post=post.id, reason=body.reason)
+    db.flush()
+    photos.sync_public_copy(db, post.idea.scan)  # публично копие само докато е одобрена
     db.commit()
     cache.invalidate(DASHBOARD)
     return {"id": str(post.id), "status": post.status}

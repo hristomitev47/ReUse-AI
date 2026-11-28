@@ -7,7 +7,6 @@
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS users (
     id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    email          TEXT NOT NULL,                              -- винаги малки букви (нормализира се в приложението)
     password_hash  TEXT NOT NULL,                              -- bcrypt; никога парола в чист вид
     role           TEXT NOT NULL DEFAULT 'user'   CHECK (role IN ('user', 'moderator', 'admin')),
     status         TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended', 'deleted')),
@@ -15,7 +14,6 @@ CREATE TABLE IF NOT EXISTS users (
     created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
     last_login_at  TIMESTAMPTZ
 );
-CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email ON users (lower(email));
 COMMENT ON TABLE  users IS 'Акаунти в ReUse AI (мобилно приложение и административен панел).';
 COMMENT ON COLUMN users.status IS 'suspended = блокиран от модератор; deleted = меко изтриване (GDPR).';
 
@@ -27,7 +25,6 @@ CREATE TABLE IF NOT EXISTS profiles (
     display_name   VARCHAR(60) NOT NULL,
     city           VARCHAR(80) NOT NULL DEFAULT 'София',
     neighborhood   VARCHAR(80),
-    bio            VARCHAR(280),
     avatar_url     TEXT,
     tools          TEXT[] NOT NULL DEFAULT '{}',               -- „Инструменти у дома“
     skills         TEXT[] NOT NULL DEFAULT '{}',
@@ -235,7 +232,6 @@ DECLARE
     c RECORD;
 BEGIN
     FOR c IN SELECT * FROM (VALUES
-        ('users',        'ck_users_email_len',       'char_length(email) <= 254'),
         ('profiles',     'ck_profiles_display_name', $e$char_length(display_name) BETWEEN 2 AND 52 AND display_name !~ '[[:cntrl:]]'$e$),
         ('hub_posts',    'ck_hub_posts_caption_len', 'caption IS NULL OR char_length(caption) <= 500'),
         ('hub_comments', 'ck_hub_comments_body_len', 'char_length(body) BETWEEN 1 AND 500')
@@ -264,13 +260,11 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS unsubscribed_at         TIMESTAMPTZ;
 -- Минимизиране на данните: градът е по желание ('' = непосочен).
 ALTER TABLE profiles ALTER COLUMN city SET DEFAULT '';
 COMMENT ON COLUMN profiles.neighborhood IS 'Не се събира повече (минимизиране на данните); заварените стойности не се показват.';
-COMMENT ON COLUMN profiles.bio IS 'Не се събира повече (минимизиране на данните); заварените стойности не се показват.';
 
 -- Еднократни 6-цифрени кодове. Пази се само HMAC-SHA256, никога самият код.
 CREATE TABLE IF NOT EXISTS email_verification_codes (
     id             BIGSERIAL PRIMARY KEY,
     user_id        UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    email          VARCHAR(254) NOT NULL,
     purpose        TEXT NOT NULL CHECK (purpose IN ('register', 'login', 'delete_account')),
     code_hash      VARCHAR(64) NOT NULL,
     attempts_left  SMALLINT NOT NULL DEFAULT 5 CHECK (attempts_left BETWEEN 0 AND 5),
@@ -285,12 +279,24 @@ CREATE INDEX IF NOT EXISTS idx_email_codes_created ON email_verification_codes (
 CREATE TABLE IF NOT EXISTS admin_applications (
     id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     full_name   VARCHAR(80)   NOT NULL,
-    email       VARCHAR(254)  NOT NULL,
     city        VARCHAR(80)   NOT NULL DEFAULT '',
-    reason      VARCHAR(1000) NOT NULL,
-    experience  VARCHAR(1000) NOT NULL DEFAULT '',
     status      TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'reviewing', 'approved', 'rejected')),
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_admin_applications_status ON admin_applications (status, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_admin_applications_email  ON admin_applications (lower(email));
+
+-- ===========================================================================
+-- Криптиране в покой: чувствителните полета са само AES-256-GCM шифротекст (enc:v1:...).
+-- Старите колони в чист вид се прехвърлят и изтриват от app/migrate_encryption.py.
+-- ===========================================================================
+ALTER TABLE users              ADD COLUMN IF NOT EXISTS email_encrypted      TEXT;
+ALTER TABLE users              ADD COLUMN IF NOT EXISTS email_blind_index    VARCHAR(64);
+ALTER TABLE profiles           ADD COLUMN IF NOT EXISTS bio_encrypted        TEXT;
+ALTER TABLE admin_applications ADD COLUMN IF NOT EXISTS email_encrypted      TEXT;
+ALTER TABLE admin_applications ADD COLUMN IF NOT EXISTS email_blind_index    VARCHAR(64);
+ALTER TABLE admin_applications ADD COLUMN IF NOT EXISTS reason_encrypted     TEXT;
+ALTER TABLE admin_applications ADD COLUMN IF NOT EXISTS experience_encrypted TEXT;
+ALTER TABLE scanned_items      ADD COLUMN IF NOT EXISTS photo_file           TEXT;  -- име в uploads/private/ (.enc)
+ALTER TABLE scanned_items      ADD COLUMN IF NOT EXISTS public_photo_url     TEXT;  -- само докато е в одобрена публикация
+CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email_blind_index  ON users (email_blind_index);
+CREATE INDEX IF NOT EXISTS idx_admin_applications_email_index ON admin_applications (email_blind_index);

@@ -45,7 +45,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_list,
-    allow_origin_regex=r"^(file://|null)$",  # Electron зарежда от file://
+    allow_origin_regex=settings.cors_regex,  # Electron (file://) + CORS_ORIGIN_PATTERNS
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
     expose_headers=["Retry-After", "Idempotent-Replayed"],
@@ -81,6 +81,16 @@ def health():
     return {"status": "ok", "ai_configured": bool(settings.ai_key)}
 
 
-app.mount("/uploads", StaticFiles(directory=str(settings.upload_path), check_dir=False), name="uploads")
+class PublicUploads(StaticFiles):
+    """Папката private/ (криптираните снимки) не се сервира оттук."""
+
+    def lookup_path(self, path: str):
+        parts = path.replace("\\", "/").lower().split("/")
+        if any(part.startswith("private") for part in parts):
+            return "", None
+        return super().lookup_path(path)
+
+
+app.mount("/uploads", PublicUploads(directory=str(settings.upload_path), check_dir=False), name="uploads")
 for r in (auth.router, scans.router, hub.router, profile.router, admin.router, public.router):
     app.include_router(r)

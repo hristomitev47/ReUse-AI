@@ -84,10 +84,21 @@ def _is_trusted(address: str, networks: list) -> bool:
     return any(ip in n for n in networks)
 
 
+def from_local_proxy(peer: str) -> bool:
+    return peer in ("127.0.0.1", "::1") or _is_trusted(peer, _networks())
+
+
 def client_ip(request: Request) -> str:
     """X-Forwarded-For се чете САМО ако директният клиент е в TRUSTED_PROXIES. X-Real-IP не се ползва."""
     peer = request.client.host if request.client else "unknown"
     networks = _networks()
+    if get_settings().trust_cloudflare_headers and from_local_proxy(peer):
+        # cloudflared се свързва локално и Cloudflare презаписва тази заглавка. От друг адрес не се слуша.
+        connecting = request.headers.get("cf-connecting-ip", "").strip()
+        try:
+            return str(ipaddress.ip_address(connecting))
+        except ValueError:
+            return peer
     if not networks or not _is_trusted(peer, networks):
         return peer
     # Отдясно наляво: първият адрес, който не е наше прокси. Лявата част се подправя лесно от клиента.

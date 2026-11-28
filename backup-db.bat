@@ -2,7 +2,7 @@
 rem ============================================================
 rem  ReUse AI - timestamped PostgreSQL backup into backups\ (pg_dump)
 rem  Uses .tools\pgsql\bin or a system PostgreSQL. PostgreSQL must be running.
-rem  Backups contain personal data and password hashes - keep them private.
+rem  Backups are AES-256-GCM encrypted (.sql.enc) with BACKUP_ENCRYPTION_KEY from backend-python\.env. Keep that key safe.
 rem  Uploaded photos (backend-python\uploads) are NOT included - copy them separately.
 rem ============================================================
 setlocal

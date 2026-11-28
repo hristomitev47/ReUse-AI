@@ -1,8 +1,8 @@
 @echo off
 rem ============================================================
 rem  ReUse AI - restore a backup (psql). REPLACES the current database.
-rem    restore-db.bat                      -> newest backups\reuse_ai_*.sql
-rem    restore-db.bat backups\file.sql     -> a specific backup
+rem    restore-db.bat                      -> newest backups\reuse_ai_*.sql.enc
+rem    restore-db.bat backups\file.sql.enc     -> a specific backup
 rem    add --yes to skip the "type RESTORE" prompt
 rem  The current data is saved to backups\pre_restore_*.sql first.
 rem  Only restore files you created yourself (the SQL is executed as is).

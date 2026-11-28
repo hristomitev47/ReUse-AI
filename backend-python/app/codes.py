@@ -56,7 +56,7 @@ def issue(db: Session, user: User, purpose: str) -> str | None:
     db.execute(update(Code).where(Code.user_id == user.id, Code.purpose == purpose, Code.used_at.is_(None))
                .values(used_at=func.now()))
     code = f"{secrets.randbelow(1_000_000):06d}"
-    db.add(Code(user_id=user.id, email=user.email, purpose=purpose, code_hash=_hash(purpose, user.id, code),
+    db.add(Code(user_id=user.id, purpose=purpose, code_hash=_hash(purpose, user.id, code),
                 attempts_left=MAX_ATTEMPTS, expires_at=func.clock_timestamp() + timedelta(minutes=s.code_ttl_minutes),
                 created_at=func.clock_timestamp()))
     db.commit()

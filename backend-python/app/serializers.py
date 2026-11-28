@@ -45,7 +45,7 @@ def post_out(post: HubPost, viewer_id, liked_ids: set) -> PostOut:
         id=post.id, author_name=name, author_city=city,
         caption=post.caption, category=post.category, status=post.status,
         likes_count=post.likes_count, comments_count=post.comments_count,
-        liked_by_me=post.id in liked_ids, photo_url=scan.photo_url,
+        liked_by_me=post.id in liked_ids, photo_url=scan.public_photo_url or scan.photo_url,
         idea=IdeaOut.model_validate(post.idea), item_title=scan.title, created_at=post.created_at,
     )
 

@@ -8,13 +8,14 @@ from sqlalchemy.exc import IntegrityError
 from app.db import engine
 from app.init_db import init_db
 from app.models import Base
+from conftest import bidx
 
 REQUIRED_INDEXES = {
     "idx_scanned_items_user": "(user_id, created_at DESC)",
     "idx_hub_posts_status_category": "(status, category, created_at DESC)",
     "idx_hub_comments_post": "(post_id, created_at)",
     "idx_profiles_city": "(city)",
-    "uq_users_email": "lower(email)",
+    "uq_users_email_blind_index": "(email_blind_index)",
 }
 
 
@@ -59,12 +60,12 @@ def test_schema_and_seed_can_run_repeatedly():
         invalid = con.execute(text("SELECT conname FROM pg_constraint WHERE conname LIKE 'ck\\_%' AND NOT convalidated")).all()
         names = set(con.execute(text("SELECT conname FROM pg_constraint WHERE conname LIKE 'ck\\_%'")).scalars())
     assert invalid == []
-    assert {"ck_users_email_len", "ck_profiles_display_name", "ck_hub_posts_caption_len", "ck_hub_comments_body_len"} <= names
+    assert {"ck_profiles_display_name", "ck_hub_posts_caption_len", "ck_hub_comments_body_len"} <= names
 
 
 def insert_user(con, email):
     user_id = uuid.uuid4()
-    con.execute(text("INSERT INTO users (id, email, password_hash) VALUES (:i, :e, 'x')"), {"i": user_id, "e": email})
+    con.execute(text("INSERT INTO users (id, email_blind_index, password_hash) VALUES (:i, :e, 'x')"), {"i": user_id, "e": bidx(email)})
     return user_id
 
 
@@ -76,9 +77,7 @@ def test_database_rejects_bad_display_name_even_without_the_api(name):
     assert "ck_profiles_display_name" in str(caught.value) or "value too long" in str(caught.value)
 
 
-def test_database_rejects_long_email_and_duplicate_email():
-    with pytest.raises(IntegrityError), engine.begin() as con:
-        insert_user(con, "a" * 250 + "@x.com")
+def test_database_rejects_duplicate_email_case_insensitively():
     email = f"{uuid.uuid4().hex}@example.com"
     with pytest.raises(IntegrityError), engine.begin() as con:
         insert_user(con, email)

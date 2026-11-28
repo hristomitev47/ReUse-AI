@@ -11,7 +11,7 @@ from sqlalchemy import text
 from app import email_service, unsubscribe
 from app.db import engine
 from app.init_db import init_db
-from conftest import PASSWORD, REAL_DISPATCH, UPLOAD_DIR, last_code, upcycle_id
+from conftest import PASSWORD, REAL_DISPATCH, bidx, last_code, stored_photo, upcycle_id
 
 PROJECT_EMAIL = "reuseai.project@gmail.com"
 
@@ -28,6 +28,11 @@ def run(sql, **params):
 
 def count(table, user_id, column="user_id"):
     return rows(f"SELECT count(*) FROM {table} WHERE {column} = :u", u=user_id)[0][0]  # имената са константи от теста
+
+
+def codes_of(email, columns):
+    return rows(f"SELECT {columns} FROM email_verification_codes c JOIN users u ON u.id=c.user_id "
+                "WHERE u.email_blind_index=:e", e=bidx(email))
 
 
 def new_email():
@@ -64,7 +69,7 @@ def test_register_issues_no_token_until_the_code_is_verified(client, outbox):
     assert [m.kind for m in outbox] == ["register"] and outbox[0].to == email
     code = last_code(outbox, email)
     assert len(code) == 6 and code.isdigit() and code in outbox[0].text and code in outbox[0].html
-    assert code not in r.text and rows("SELECT email_verified FROM users WHERE email=:e", e=email)[0][0] is False
+    assert code not in r.text and rows("SELECT email_verified FROM users WHERE email_blind_index=:e", e=bidx(email))[0][0] is False
 
     done = verify(client, "register", email, code)
     assert done.status_code == 200 and done.json()["access_token"]
@@ -75,7 +80,7 @@ def test_register_issues_no_token_until_the_code_is_verified(client, outbox):
 def test_only_an_hmac_of_the_code_is_stored(client, outbox):
     email, _ = register(client)
     code = last_code(outbox, email)
-    stored = rows("SELECT code_hash, attempts_left, used_at FROM email_verification_codes WHERE email=:e", e=email)
+    stored = codes_of(email, "code_hash, attempts_left, used_at")
     assert len(stored) == 1 and stored[0][1] == 5 and stored[0][2] is None
     digest = stored[0][0]
     assert len(digest) == 64 and code not in digest
@@ -87,7 +92,7 @@ def test_code_is_single_use(client, outbox):
     code = last_code(outbox, email)
     assert verify(client, "register", email, code).status_code == 200
     assert verify(client, "register", email, code).status_code == 400  # replay
-    assert rows("SELECT used_at FROM email_verification_codes WHERE email=:e", e=email)[0][0] is not None
+    assert codes_of(email, "used_at")[0][0] is not None
 
 
 def test_five_wrong_attempts_kill_the_code(client, outbox):
@@ -96,7 +101,7 @@ def test_five_wrong_attempts_kill_the_code(client, outbox):
     for _ in range(5):
         assert verify(client, "register", email, wrong(code)).status_code == 400
     assert verify(client, "register", email, code).status_code == 400
-    assert rows("SELECT attempts_left FROM email_verification_codes WHERE email=:e", e=email)[0][0] == 0
+    assert codes_of(email, "attempts_left")[0][0] == 0
 
 
 def test_parallel_guessing_cannot_exceed_five_attempts(client, outbox):
@@ -105,7 +110,7 @@ def test_parallel_guessing_cannot_exceed_five_attempts(client, outbox):
     guesses = [f"{(int(code) + i) % 1_000_000:06d}" for i in range(1, 21)]
     with ThreadPoolExecutor(8) as pool:
         assert set(pool.map(lambda g: verify(client, "register", email, g).status_code, guesses)) == {400}
-    assert rows("SELECT attempts_left FROM email_verification_codes WHERE email=:e", e=email)[0][0] == 0
+    assert codes_of(email, "attempts_left")[0][0] == 0
     assert verify(client, "register", email, code).status_code == 400
 
 
@@ -119,7 +124,8 @@ def test_parallel_redeem_gives_one_token(client, outbox):
 
 def test_expired_code_rejected(client, outbox):
     email, _ = register(client)
-    run("UPDATE email_verification_codes SET expires_at = now() - interval '1 second' WHERE email=:e", e=email)
+    run("UPDATE email_verification_codes SET expires_at = now() - interval '1 second' "
+        "WHERE user_id IN (SELECT id FROM users WHERE email_blind_index=:e)", e=bidx(email))
     assert verify(client, "register", email, last_code(outbox, email)).status_code == 400
 
 
@@ -465,7 +471,7 @@ def delete_me(client, account, **body):
 def test_delete_removes_every_row_and_file_and_fixes_counters(client, make_user, scan, outbox):
     victim, neighbour, admin = make_user(), make_user(), make_user(role="admin")
     own_scan = scan(victim)
-    photo = UPLOAD_DIR / own_scan["photo_url"].rsplit("/", 1)[1]
+    photo = stored_photo(own_scan["id"])
     other_scan = scan(neighbour)
     posts = {}
     for who, s in ((victim, own_scan), (neighbour, other_scan)):
@@ -486,14 +492,14 @@ def test_delete_removes_every_row_and_file_and_fixes_counters(client, make_user,
                           ("email_verification_codes", "user_id"), ("idempotency_keys", "user_id")]:
         assert count(table, victim.id, column) == 0, table
     assert rows("SELECT count(*) FROM ai_ideas WHERE scanned_item_id=:s", s=own_scan["id"])[0][0] == 0
-    assert rows("SELECT count(*) FROM admin_applications WHERE lower(email)=:e", e=victim.email)[0][0] == 0
+    assert rows("SELECT count(*) FROM admin_applications WHERE email_blind_index=:e", e=bidx(victim.email))[0][0] == 0
     assert rows("SELECT likes_count, comments_count FROM hub_posts WHERE id=:p", p=theirs)[0] == (0, 0)
     assert rows("SELECT count(*) FROM ai_usage_logs WHERE user_id IS NULL")[0][0] == 1  # анонимно, за таваните
     assert outbox[-1].kind == "account_deleted" and outbox[-1].to == victim.email
     assert client.get("/api/auth/me", headers=victim.headers).status_code == 401
     # съседът не е засегнат
     assert count("scanned_items", neighbour.id) == 1
-    assert (UPLOAD_DIR / other_scan["photo_url"].rsplit("/", 1)[1]).exists()
+    assert stored_photo(other_scan["id"]).exists()
 
 
 def test_delete_with_emailed_code(client, make_user, outbox):
@@ -554,7 +560,7 @@ def application(client, **changes):
 def test_admin_request_is_saved_and_emailed_to_the_project(client, outbox):
     body, r = application(client)
     assert r.status_code == 201 and r.json() == {"received": True}
-    saved = rows("SELECT full_name, city, status FROM admin_applications WHERE email=:e", e=body["email"])
+    saved = rows("SELECT full_name, city, status FROM admin_applications WHERE email_blind_index=:e", e=bidx(body["email"]))
     assert saved == [("Мария Иванова", "Русе", "new")]
     mail = outbox[-1]
     assert mail.to == PROJECT_EMAIL and mail.reply_to == body["email"] and "Мария Иванова" in mail.text
@@ -588,7 +594,7 @@ def test_double_submit_is_stored_once(client, outbox):
     body, _ = application(client)
     before = len(outbox)
     assert client.post("/api/public/admin-request", json=body).status_code == 201
-    assert rows("SELECT count(*) FROM admin_applications WHERE email=:e", e=body["email"])[0][0] == 1
+    assert rows("SELECT count(*) FROM admin_applications WHERE email_blind_index=:e", e=bidx(body["email"]))[0][0] == 1
     assert len(outbox) == before
 
 
@@ -608,7 +614,7 @@ def test_daily_cap_on_alert_emails_still_saves(client, settings, outbox):
     before = len(outbox)
     bodies = [application(client)[0] for _ in range(3)]
     assert len(outbox) - before == 1
-    assert all(rows("SELECT count(*) FROM admin_applications WHERE email=:e", e=b["email"])[0][0] == 1 for b in bodies)
+    assert all(rows("SELECT count(*) FROM admin_applications WHERE email_blind_index=:e", e=bidx(b["email"]))[0][0] == 1 for b in bodies)
 
 
 def test_admin_reviews_applications(client, make_user):
@@ -618,7 +624,7 @@ def test_admin_reviews_applications(client, make_user):
     row = next(a for a in listing["items"] if a["email"] == body["email"])
     url = f"/api/admin/applications/{row['id']}"
     assert client.patch(url, headers=admin.headers, json={"status": "approved"}).json()["status"] == "approved"
-    assert rows("SELECT count(*) FROM users WHERE email=:e", e=body["email"])[0][0] == 0  # без автоматични права
+    assert rows("SELECT count(*) FROM users WHERE email_blind_index=:e", e=bidx(body["email"]))[0][0] == 0  # без автоматични права
     assert client.patch(url, headers=admin.headers, json={"status": "owner"}).status_code == 422
     assert client.delete(url, headers=admin.headers).status_code == 200
     assert client.patch(url, headers=admin.headers, json={"status": "new"}).status_code == 404

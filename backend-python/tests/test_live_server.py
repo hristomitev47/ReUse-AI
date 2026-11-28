@@ -13,7 +13,7 @@ from sqlalchemy import text
 
 from app.db import engine
 from app.security import create_token
-from conftest import BACKEND, PASSWORD, image_bytes
+from conftest import BACKEND, PASSWORD, bidx, image_bytes
 
 
 def free_port() -> int:
@@ -122,7 +122,7 @@ def test_slow_ai_call_does_not_freeze_the_server(server):
     assert httpx.post(f"{base}/api/auth/register", timeout=10, json={
         "email": email, "password": PASSWORD, "display_name": "Жив тест"}).json()["requires_verification"] is True
     with engine.connect() as con:  # кодът отива по имейл; тук подписваме токен със същия тестов секрет
-        user_id = con.execute(text("SELECT id FROM users WHERE email=:e"), {"e": email}).scalar_one()
+        user_id = con.execute(text("SELECT id FROM users WHERE email_blind_index=:e"), {"e": bidx(email)}).scalar_one()
     token = create_token(str(user_id), "user")
     result = {}
 

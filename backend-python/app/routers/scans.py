@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from .. import ai, idempotency, quota
+from .. import ai, crypto, idempotency, photos, quota
 from ..cache import DASHBOARD, cache
 from ..config import get_settings
 from ..db import get_db
@@ -115,12 +115,11 @@ def analyze(
             if "Електрическа опасност" not in result.safety_flags:
                 result.safety_flags = ["Електрическа опасност", *result.safety_flags]
 
-        s.upload_path.mkdir(parents=True, exist_ok=True)
-        saved_file = s.upload_path / f"{uuid.uuid4().hex}.{ext}"
-        saved_file.write_bytes(image)
+        saved_file = photos.store_private(image, ext)  # криптирано на диска
 
+        item_id = uuid.uuid4()
         item = ScannedItem(
-            id=uuid.uuid4(), user_id=user_id, photo_url=f"/uploads/{saved_file.name}", title=result.title,
+            id=item_id, user_id=user_id, photo_url=f"/api/scans/{item_id}/photo", photo_file=saved_file, title=result.title,
             category=result.category, materials=result.materials, repairability=result.repairability,
             safety_flags=result.safety_flags, disposal_tip=result.disposal_tip or None,
             ai_summary=result.summary or None, ai_model=f"{s.ai_provider}:{s.ai_model}"[:80],
@@ -143,12 +142,28 @@ def analyze(
         db.commit()
     except BaseException:
         if saved_file is not None:
-            saved_file.unlink(missing_ok=True)
+            photos.delete_files(saved_file, None)
         idempotency.release(db, claim)  # за да може да се опита пак
         raise
     cache.invalidate(DASHBOARD)
     db.refresh(item)
     return item
+
+
+@router.get("/{scan_id}/photo")
+def scan_photo(scan_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Декриптира в паметта. Само собственикът или администратор; за всички други снимката „не съществува“."""
+    item = db.get(ScannedItem, scan_id)
+    if item is None or item.photo_file is None or (item.user_id != user.id and user.role != "admin"):
+        raise HTTPException(status_code=404, detail="Снимката не е намерена.")
+    try:
+        data, mime = photos.read_private(item.photo_file)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Снимката не е намерена.")
+    except crypto.CryptoError:
+        log.error("Снимка %s не може да се декриптира (повредена или грешен ключ).", scan_id)
+        raise HTTPException(status_code=500, detail="Снимката не може да се прочете.")
+    return Response(content=data, media_type=mime)
 
 
 @router.get("/my", response_model=Page[ScanOut])

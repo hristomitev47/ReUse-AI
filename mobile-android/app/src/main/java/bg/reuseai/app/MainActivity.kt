@@ -30,7 +30,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import bg.reuseai.app.data.Net
 import bg.reuseai.app.ui.AppBottomBar
+import coil.Coil
+import coil.ImageLoader
 import bg.reuseai.app.ui.AuthScaffold
 import bg.reuseai.app.ui.EmptyState
 import bg.reuseai.app.ui.ErrorState
@@ -59,6 +62,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Снимките минават през нашия клиент (с токена) и не се записват некриптирани на диска.
+        Coil.setImageLoader(ImageLoader.Builder(applicationContext).okHttpClient { Net.client }.diskCache(null).build())
         setContent { ReUseTheme(dark = vm.darkTheme) { Root(vm) } }
     }
 }

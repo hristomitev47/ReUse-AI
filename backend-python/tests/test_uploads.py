@@ -4,8 +4,9 @@ import io
 import pytest
 from PIL import Image
 
+from app import photos
 from app.images import MAX_SIDE, InvalidImage, process_image
-from conftest import UPLOAD_DIR, image_bytes
+from conftest import UPLOAD_DIR, image_bytes, stored_photo
 
 MB = 1024 * 1024
 
@@ -62,7 +63,7 @@ def test_exif_gps_and_xmp_are_removed_before_ai_and_disk(client, make_user, ai_o
     assert b"SecretCameraMaker" in original and b"SecretXmpLocation" in original
     r = upload(client, make_user(), original)
     assert r.status_code == 200
-    stored = (UPLOAD_DIR / r.json()["photo_url"].rsplit("/", 1)[1]).read_bytes()
+    stored, _ = photos.read_private(stored_photo(r.json()["id"]).name)
     for blob in (stored, ai_on.calls[0]["image"]):
         assert b"SecretCameraMaker" not in blob and b"SecretXmpLocation" not in blob
         img = Image.open(io.BytesIO(blob))
@@ -93,18 +94,19 @@ def test_transparent_png_becomes_webp():
 
 
 def test_stored_filename_is_random_and_served_safely(client, make_user, ai_on):
-    r = upload(client, make_user(), image_bytes(), name="../../evil.exe")
+    user = make_user()
+    r = upload(client, user, image_bytes(), name="../../evil.exe")
     url = r.json()["photo_url"]
-    name = url.rsplit("/", 1)[1]
-    assert len(name.split(".")[0]) == 32 and name.endswith(".jpg") and "evil" not in url
-    served = client.get(url)
+    name = stored_photo(r.json()["id"]).name
+    assert len(name.split(".")[0]) == 32 and name.endswith(".jpg.enc") and "evil" not in url
+    served = client.get(url, headers=user.headers)
     assert served.status_code == 200
     assert served.headers["X-Content-Type-Options"] == "nosniff"
-    assert "default-src 'none'" in served.headers["Content-Security-Policy"]
+    assert "default-src 'none'" in served.headers["Content-Security-Policy"] and served.headers["Cache-Control"] == "no-store"
 
 
 def test_without_ai_key_nothing_is_invented_or_stored(client, make_user):
-    before = set(UPLOAD_DIR.iterdir())
+    before = set(UPLOAD_DIR.rglob("*"))
     r = upload(client, make_user(), image_bytes())
     assert r.status_code == 503 and r.json()["detail"]["ai_configured"] is False
-    assert set(UPLOAD_DIR.iterdir()) == before
+    assert set(UPLOAD_DIR.rglob("*")) == before

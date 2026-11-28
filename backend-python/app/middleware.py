@@ -5,6 +5,7 @@ from starlette.datastructures import MutableHeaders
 from starlette.responses import JSONResponse
 
 from .config import get_settings
+from .ratelimit import from_local_proxy
 
 JSON_BODY_LIMIT = 256 * 1024
 MULTIPART_OVERHEAD = 64 * 1024
@@ -29,6 +30,17 @@ def security_headers(path: str) -> dict[str, str]:
     return headers
 
 
+def _arrived_over_https(scope) -> bool:
+    """Директен TLS, или X-Forwarded-Proto от локален cloudflared / доверено прокси."""
+    if scope.get("scheme") == "https":
+        return True
+    s = get_settings()
+    if not (s.trust_cloudflare_headers or s.trusted_proxies):
+        return False
+    peer = (scope.get("client") or ("", 0))[0]
+    return from_local_proxy(peer) and (b"x-forwarded-proto", b"https") in [(k.lower(), v) for k, v in scope["headers"]]
+
+
 class SecurityHeadersMiddleware:
     def __init__(self, app):
         self.app = app
@@ -42,9 +54,13 @@ class SecurityHeadersMiddleware:
             await self.app(scope, receive, send)
             return
 
+        https = _arrived_over_https(scope)
+
         async def send_with_headers(message):
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
+                if https:
+                    headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
                 for name, value in security_headers(scope["path"]).items():
                     if name == "Vary":
                         headers.add_vary_header(value)

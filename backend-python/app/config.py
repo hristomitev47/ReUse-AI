@@ -1,3 +1,4 @@
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -21,6 +22,16 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://reuse_ai:reuse_ai_pass@127.0.0.1:5432/reuse_ai"
     jwt_secret: str = ""
+    # Криптиране в покой — само от .env (tools/make_env.py ги генерира). Загубен ключ = загубени данни.
+    data_encryption_key: SecretStr = SecretStr("")
+    blind_index_key: SecretStr = SecretStr("")
+    backup_encryption_key: SecretStr = SecretStr("")
+
+    # Cloudflare
+    turnstile_secret_key: SecretStr = SecretStr("")
+    turnstile_verify_url: str = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+    trust_cloudflare_headers: bool = False  # CF-Connecting-IP само от локалния cloudflared / доверено прокси
+    cors_origin_patterns: str = ""  # напр. https://*.workers.dev,https://*.pages.dev
     jwt_expire_minutes: int = 60 * 24 * 7
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     # Приети стойности на Host заглавката (защита срещу DNS rebinding / Host injection).
@@ -87,6 +98,16 @@ class Settings(BaseSettings):
         return {d.strip().lower() for d in self.local_only_email_domains.split(",") if d.strip()}
 
     @property
+    def cors_regex(self) -> str:
+        """file:// и null за Electron + шаблоните от CORS_ORIGIN_PATTERNS ('*' = един или повече поддомейни)."""
+        parts = ["file://", "null"]
+        for pattern in self.cors_origin_patterns.split(","):
+            pattern = pattern.strip().rstrip("/")
+            if pattern:
+                parts.append(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*".join(re.escape(p) for p in pattern.split("*")))
+        return "^(" + "|".join(parts) + ")$"
+
+    @property
     def cors_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
@@ -119,6 +140,11 @@ def validate_settings(s: Settings) -> None:
         )
     if "*" in s.cors_list or "*" in s.allowed_hosts_list:
         raise RuntimeError("CORS_ORIGINS и ALLOWED_HOSTS не може да съдържат '*'.")
+    for pattern in filter(None, (p.strip() for p in s.cors_origin_patterns.split(","))):
+        # "*" само като ляв поддомейн под истински домейн: https://*.pages.dev
+        host = pattern.removeprefix("https://")
+        if not pattern.startswith("https://") or host.count("*") != 1 or not host.startswith("*.") or "." not in host[2:]:
+            raise RuntimeError(f"CORS_ORIGIN_PATTERNS: невалиден шаблон '{pattern}' (пример: https://*.pages.dev).")
     if s.app_env == "production" and "reuse_ai_pass" in s.database_url:
         raise RuntimeError("APP_ENV=production: смени паролата по подразбиране в DATABASE_URL.")
     if s.app_env == "production":
@@ -132,4 +158,8 @@ def validate_settings(s: Settings) -> None:
 def get_settings() -> Settings:
     s = Settings()
     validate_settings(s)
+    from .crypto import decode_key  # тук, за да няма цикличен import
+
+    for name in ("data_encryption_key", "blind_index_key"):
+        decode_key(getattr(s, name).get_secret_value(), name.upper())
     return s

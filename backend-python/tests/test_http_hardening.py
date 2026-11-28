@@ -128,7 +128,7 @@ def test_dashboard_is_cached_and_invalidated_by_writes(client, make_user):
     get = lambda: client.get("/api/admin/dashboard", headers=admin.headers).json()["users"]
     before = get()
     with engine.begin() as con:  # запис покрай API-то -> кешът още пази старото
-        con.execute(text("INSERT INTO users (email, password_hash) VALUES (gen_random_uuid()::text || '@x.com', 'x')"))
+        con.execute(text("INSERT INTO users (password_hash) VALUES ('x')"))
     assert get() == before
     make_user()  # запис през API-то -> инвалидиране
     assert get() == before + 2

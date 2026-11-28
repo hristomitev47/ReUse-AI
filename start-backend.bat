@@ -49,15 +49,12 @@ if errorlevel 1 (
 )
 
 rem ---------- .env ----------
-if not exist "%BACK%\.env" (
-  echo [*] Creating backend-python\.env with a random JWT_SECRET...
-  "%PY%" "%ROOT%tools\make_env.py"
-  if errorlevel 1 (
-    echo [ERROR] Could not create .env
-    pause
-    exit /b 1
-  )
-  echo     Add an AI key ^(ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY^) to backend-python\.env for photo scanning.
+rem Creates .env on the first run and adds any missing secrets/encryption keys (existing values are kept).
+"%PY%" "%ROOT%tools\make_env.py"
+if errorlevel 1 (
+  echo [ERROR] Could not create or update .env
+  pause
+  exit /b 1
 )
 
 rem ---------- PostgreSQL ----------

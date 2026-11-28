@@ -53,16 +53,7 @@ start-all.bat
 
 Регистрацията и всеки вход изискват **6-цифрен код**, изпратен от `reuseai.project@gmail.com`.
 
-В `backend-python\.env` (паролата **никога** не се записва в Git или в код):
 
-```env
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USER=reuseai.project@gmail.com
-SMTP_PASSWORD=<16-знакова Gmail "парола за приложения">
-EMAIL_FROM=ReUse AI <reuseai.project@gmail.com>
-ADMIN_CONTACT_EMAIL=reuseai.project@gmail.com
-```
 
 * Gmail приема само **парола за приложения** (Google профил → Сигурност → включи двуфакторна защита → „Пароли за
   приложения“), не обикновената парола на профила.
@@ -77,23 +68,13 @@ ADMIN_CONTACT_EMAIL=reuseai.project@gmail.com
 
 Паролите са в **`CREDENTIALS.txt`** (в `.gitignore` — не го качвай и не го споделяй).
 
-* **Админ панел:** `admin@reuseai.bg` + паролата от `CREDENTIALS.txt`
-* **Демо потребители в приложението:** например `milena.dimitrova@example.bg` (паролата е в `CREDENTIALS.txt`)
-* **Нови регистрации** от телефона се записват в SQL и се виждат в панела след бутона **„Обнови“**.
-* API-то слуша само на `127.0.0.1` (емулаторът го достига през `10.0.2.2`). За друг адрес задай `API_HOST`
-  и добави името в `ALLOWED_HOSTS`.
-* Смяна на админ паролата: генерирай bcrypt хеш и обнови реда на `admin@reuseai.bg` в таблица `users`, или задай
-  нова парола в `database/seed.sql` преди първо стартиране на нова база. **Сменяй всички начални пароли преди публикуване.**
+
 
 ## AI сканиране
 
 По подразбиране: **Google Gemini** чрез официалния `google-genai` SDK. В `backend-python\.env`:
 
-```env
-AI_PROVIDER=gemini
-AI_MODEL=gemini-3.8-flash
-GEMINI_API_KEY=...            # от Google AI Studio; без него сканирането връща 503
-```
+
 
 Поддържат се и `anthropic` / `openai` (по HTTP). Без ключ `POST /api/scans/analyze` връща ясна грешка и нищо не се измисля.
 **С истински ключ още не е тествано** — тестовете ползват подменен транспорт.
@@ -224,6 +205,53 @@ build-apk.bat https://api.tvoyat-domein.bg/    :: за истински теле
 * Настройката `auto_review` няма дефинирано поведение и е скрита в панела.
 * Камерата на емулатора (пътят от галерията е проверен), истински телефон, release билд, хостинг.
 * Коренните `src/`, `index.html`, `package.json` са **стар макет от Фаза 1** (виж `src/README.md`).
+
+## Криптиране
+
+| Какво | Как | Къде |
+|---|---|---|
+| Имейл (`users`, `admin_applications`), „За мен“, мотивация и опит | AES-256-GCM, формат `enc:v1:<nonce>:<шифротекст>`, обвързан с колоната | `crypto.py`, `models.py` (`Encrypted`) |
+| Вход и уникалност на имейла | HMAC-SHA256 blind index (`email_blind_index`, уникален) | `crypto.blind_index` |
+| Снимки от сканиране | `uploads/private/*.enc`; само `GET /api/scans/{id}/photo` за собственика или админ | `photos.py`, `routers/scans.py` |
+| Снимки в Хъба | публично некриптирано копие (без EXIF) **само докато** публикацията е одобрена/избрана | `photos.sync_public_copy` |
+| Архиви | `.sql.enc` (AES-256-GCM); чистият SQL не се записва на диска | `scripts/encrypt_backup.py`, `tools/db_backup.py` |
+| Android токен | `EncryptedSharedPreferences`, ключ в Android Keystore; снимките не се кешират на диска | `data/TokenStore.kt` |
+| Админ токен | само в паметта (нов вход след затваряне/презареждане) | `admin-electron/src/api.ts` |
+| При пренос | HTTPS чрез Cloudflare; Android release отказва cleartext; HSTS при HTTPS | `middleware.py`, манифестът |
+
+**Ключове** (`DATA_ENCRYPTION_KEY`, `BLIND_INDEX_KEY`, `BACKUP_ENCRYPTION_KEY`): само в `backend-python\.env`, създават се
+от `tools\make_env.py`. Бекендът **не стартира без тях**. ⚠ **Запази копие на безопасно място** — без тях данните и архивите
+са безвъзвратно загубени. Смяна на ключ (ротация) не е автоматизирана.
+
+**Миграция:** при първия старт `migrate_encryption.py` криптира заварените редове и **изтрива** колоните в чист вид
+(репетирано върху копие на базата). Архивите отпреди това (`backups\*.sql`) съдържат имейли в чист вид — криптирай ги с
+`scripts\encrypt_backup.py encrypt` или ги изтрий.
+
+**Не е криптирано:** имена, градове, инструменти, публикации и коментари, AI резултати, кандидатско име; локалният
+PostgreSQL връзката не ползва TLS (само на `127.0.0.1`). Криптирането пази от изтекла база/архив, не от компрометиран
+сървър, който има ключовете. В админ панела имейл се намира само по **целия** адрес.
+
+## Cloudflare
+
+**Сайт** (`website/`):
+```bash
+cp .env.example .env.production   # VITE_API_BASE_URL, VITE_TURNSTILE_SITE_KEY
+npm run build && npx wrangler deploy        # Workers Static Assets (wrangler.jsonc)
+```
+или Cloudflare Pages с Git: build `npm run build`, output `dist`. Заглавките са в `public/_headers` (`__API_ORIGIN__` се
+попълва при билд). Workers приема файлове до 25 MiB (APK-то е ~19 MB).
+
+**Turnstile:** създай widget в таблото на Cloudflare; site key → `VITE_TURNSTILE_SITE_KEY`, secret →
+`TURNSTILE_SECRET_KEY`. Без site key production сайтът не позволява изпращане; без secret `production` API връща 503.
+В `npm run dev` се ползва тестовият ключ на Cloudflare.
+
+**Tunnel:** `start-cloudflare-tunnel.bat` (инструкции и за постоянен named tunnel са в него). Задай
+`TRUST_CLOUDFLARE_HEADERS=true`, добави адреса на сайта в `CORS_ORIGINS` (или `CORS_ORIGIN_PATTERNS`; внимание:
+`*.workers.dev` допуска чуждите Workers), `PUBLIC_API_URL`. При named tunnel без `--http-host-header` добави домейна в
+`ALLOWED_HOSTS`. Не е тестван с истински тунел (тук няма `cloudflared`) и сайтът не е публикуван.
+
+**След промени:** синхронизирай `website/` в `..\ReUse-AI-Website\` (включително `shared/policies.json` →
+`src/content/policies.json`) и **изтрий там `public/_redirects`** — Workers го отхвърля като безкраен цикъл.
 
 ## Модел на заплахите
 
@@ -407,7 +435,7 @@ gradlew.bat testDebugUnitTest assembleDebug
 ### Последен проверен резултат (28.11.2026; Windows 11, Python 3.14, PostgreSQL 16.4, Node 24)
 
 ```text
-backend   447 passed (вкл. test_end_to_end: пълният път регистрация → изтриване)
+backend   483 passed (вкл. криптиране, Turnstile, криптиран архив → възстановяване)
 website   npm test 6/6 · npm run build без грешки · npm audit: 0 vulnerabilities
 admin     npm test 7/7 · npm run build без грешки · SMOKE OK (12 checks) · npm audit: 0 vulnerabilities
 android   testDebugUnitTest 11/11 · assembleDebug BUILD SUCCESSFUL (1 предупреждение: остаряла икона Send)

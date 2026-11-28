@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { Check, Heart, Image, MessageCircle, RotateCcw, Star, Trash2 } from 'lucide-react'
-import { api, photoUrl } from '../api'
+import { api } from '../api'
 import type { Page } from '../api'
 import { CATEGORY_BG, EmptyState, ErrorBanner, Pager, Spinner, ViewHeader, useAction, useClampPage, useLoad } from '../hooks'
+import Photo from '../Photo'
 import { Badge, Btn, Card } from '../ui'
 
 interface P {
@@ -51,12 +52,11 @@ export default function Moderation() {
       <div className={`grid gap-4 xl:grid-cols-3 md:grid-cols-2 ${loading ? 'opacity-60' : ''}`}>
         {data?.items.map((p) => {
           const st = STATUS[p.status] ?? STATUS.pending
-          const img = photoUrl(p.photo_url)
           const busy = action.busy.has(p.id)
           return (
             <Card key={p.id} className="flex flex-col">
               <div className="mb-3 grid h-32 place-items-center overflow-hidden rounded-xl bg-surface text-muted">
-                {img ? <img src={img} alt="" className="h-full w-full object-cover" /> : <Image size={32} strokeWidth={1.5} />}
+                <Photo path={p.photo_url} className="h-full w-full object-cover" fallback={<Image size={32} strokeWidth={1.5} />} />
               </div>
               <div className="flex items-center justify-between"><Badge tone="neutral">{CATEGORY_BG[p.category] ?? p.category}</Badge><Badge tone={st.tone}>{st.label}</Badge></div>
               <h3 className="mt-2 text-base font-bold leading-snug">{p.idea_title}</h3>

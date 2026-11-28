@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
-from .. import codes, email_service, unsubscribe
+from .. import codes, crypto, email_service, unsubscribe
 from ..cache import DASHBOARD, cache
 from ..config import get_settings
 from ..db import get_db
@@ -46,7 +46,7 @@ def _code_sent(email: str) -> CodeSentOut:
 
 
 def _user_by_email(db: Session, email: str) -> User | None:
-    return db.query(User).options(joinedload(User.profile)).filter(func.lower(User.email) == email).one_or_none()
+    return db.query(User).options(joinedload(User.profile)).filter(User.email_blind_index == crypto.blind_index(email)).one_or_none()
 
 
 def _token_for(db: Session, user: User) -> TokenOut:

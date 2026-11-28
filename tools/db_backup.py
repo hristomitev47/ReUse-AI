@@ -1,7 +1,10 @@
 """Архивиране и възстановяване на PostgreSQL базата с pg_dump / psql (ползва се от backup-db.bat и restore-db.bat).
 
     python tools/db_backup.py backup
-    python tools/db_backup.py restore [файл.sql] [--yes]
+    python tools/db_backup.py restore [файл.sql.enc] [--yes]
+
+Архивите са криптирани с AES-256-GCM (BACKUP_ENCRYPTION_KEY). Чистият SQL минава само през паметта —
+не се записва на диска. Стари некриптирани .sql файлове все още могат да се възстановят.
 
 Връзката се взима от DATABASE_URL (средата, после backend-python/.env). Паролата се подава само чрез PGPASSWORD,
 никога на командния ред. ВНИМАНИЕ: възстановяването изпълнява SQL файла — ползвай само свои архиви.
@@ -16,6 +19,9 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "backend-python" / "scripts"))
+import encrypt_backup  # noqa: E402
+
 BACKUP_DIR = ROOT / "backups"
 DEFAULT_URL = "postgresql+psycopg://reuse_ai:reuse_ai_pass@127.0.0.1:5432/reuse_ai"
 COMPLETE_MARKER = "PostgreSQL database dump complete"
@@ -64,44 +70,57 @@ def _connection(url: str) -> tuple[list[str], dict[str, str], str]:
     return args, env, db
 
 
-def _run(command: list[str], env: dict[str, str]) -> None:
-    result = subprocess.run(command, env=env, capture_output=True, timeout=600)
+def _run(command: list[str], env: dict[str, str], data: bytes | None = None) -> bytes:
+    result = subprocess.run(command, env=env, input=data, capture_output=True, timeout=600)
     if result.returncode != 0:
         raise BackupError(result.stderr.decode("utf-8", "replace").strip()[-2000:] or f"код {result.returncode}")
+    return result.stdout
 
 
 def backup(url: str, out_dir: Path = BACKUP_DIR, prefix: str = "reuse_ai", snapshot: str | None = None) -> Path:
     args, env, _ = _connection(url)
     out_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    target, n = out_dir / f"{prefix}_{stamp}.sql", 1
+    target, n = out_dir / f"{prefix}_{stamp}.sql.enc", 1
     while target.exists():
         n += 1
-        target = out_dir / f"{prefix}_{stamp}_{n}.sql"
-    partial = target.with_suffix(".partial")
-    command = [find_tool("pg_dump"), *args, "--no-owner", "--no-privileges", "--encoding=UTF8", "-f", str(partial)]
+        target = out_dir / f"{prefix}_{stamp}_{n}.sql.enc"
+    command = [find_tool("pg_dump"), *args, "--no-owner", "--no-privileges", "--encoding=UTF8"]
     if snapshot:
         command.append(f"--snapshot={snapshot}")
+    partial = target.with_suffix(".partial")
     try:
-        _run(command, env)
+        encrypt_backup.load_key()  # преди pg_dump: без ключ не се прави никакъв архив
+        partial.write_bytes(encrypt_backup.encrypt(_run(command, env)))
         partial.replace(target)  # непълен файл никога не изглежда като валиден архив
+    except encrypt_backup.BackupCryptoError as e:
+        raise BackupError(str(e)) from e
     finally:
         partial.unlink(missing_ok=True)
     return target
 
 
-def is_complete_dump(file: Path) -> bool:
-    with file.open("rb") as fh:
-        fh.seek(0, os.SEEK_END)
-        fh.seek(max(0, fh.tell() - 4096))
-        return COMPLETE_MARKER.encode() in fh.read()
+def read_dump(file: Path) -> bytes:
+    """Чистият SQL (в паметта). Вдига BackupError при подправен файл или грешен ключ."""
+    data = file.read_bytes()
+    if data.startswith(encrypt_backup.MAGIC):
+        try:
+            data = encrypt_backup.decrypt(data)
+        except encrypt_backup.BackupCryptoError as e:
+            raise BackupError(str(e)) from e
+    return data
+
+
+def is_complete_dump(data: bytes) -> bool:
+    return COMPLETE_MARKER.encode() in data[-4096:]
 
 
 def restore(url: str, file: Path) -> None:
     """Заменя схемата public с тази от архива в ЕДНА транзакция — при грешка нищо не се променя."""
     if not file.is_file():
         raise BackupError(f"Няма такъв файл: {file}")
-    if not is_complete_dump(file):
+    sql = read_dump(file)
+    if not is_complete_dump(sql):
         raise BackupError(f"{file.name} не изглежда като пълен архив от pg_dump — отказвам да трия базата.")
     args, env, _ = _connection(url)
     command = [find_tool("psql"), *args, "-X", "-q", "-v", "ON_ERROR_STOP=1", "--single-transaction"]
@@ -114,7 +133,7 @@ def restore(url: str, file: Path) -> None:
         "COMMENT ON SCHEMA public IS 'standard public schema'",
     ):
         command += ["-c", statement]
-    _run([*command, "-f", str(file)], env)
+    _run([*command, "-f", "-"], env, sql)
 
 
 def _ask(prompt: str) -> str:
@@ -131,7 +150,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("backup")
     r = sub.add_parser("restore")
-    r.add_argument("file", nargs="?", type=Path, help="default: the newest reuse_ai_*.sql in backups/")
+    r.add_argument("file", nargs="?", type=Path, help="default: the newest reuse_ai_*.sql.enc in backups/")
     r.add_argument("--yes", action="store_true", help="skip the confirmation prompt")
     ns = parser.parse_args(argv)
 
@@ -145,7 +164,7 @@ def main(argv: list[str] | None = None) -> int:
 
         file = ns.file
         if file is None:
-            candidates = sorted(BACKUP_DIR.glob("reuse_ai_*.sql"), key=lambda p: p.stat().st_mtime)
+            candidates = sorted(BACKUP_DIR.glob("reuse_ai_*.sql.enc"), key=lambda p: p.stat().st_mtime)
             if not candidates:
                 raise BackupError("No backups found in backups/. Run backup-db.bat first.")
             file = candidates[-1]

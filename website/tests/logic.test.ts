@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
-  CONTACT_EMAIL, isApkResponse, isLocalOnlyApi, parseApkInfo, parseStats, requestErrorText, validateApplication,
+  CONTACT_EMAIL, isApkResponse, isLocalOnlyApi, parseApkInfo, parseStats, requestErrorText, TURNSTILE_TEST_SITE_KEY, turnstileSiteKey, validateApplication,
 } from '../src/lib/logic.ts'
 
 const good = { full_name: 'Мария', email: 'maria@example.com', city: '', reason: 'Искам да помагам.', experience: '' }
@@ -41,6 +41,12 @@ test('apk build info and development-only builds are recognised', () => {
   assert.equal(isLocalOnlyApi(info.apiUrl), true)
   assert.equal(isLocalOnlyApi('https://api.reuse-ai.example/'), true)
   assert.equal(isLocalOnlyApi('https://api.reuseai.bg/'), false)
+})
+
+test('the Turnstile test key is only a development fallback', () => {
+  assert.equal(turnstileSiteKey('real-key', false), 'real-key')
+  assert.equal(turnstileSiteKey('', true), TURNSTILE_TEST_SITE_KEY)
+  assert.equal(turnstileSiteKey(undefined, false), null)
 })
 
 test('policies cover every website route and name the project address', () => {

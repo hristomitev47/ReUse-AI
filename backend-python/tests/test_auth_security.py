@@ -15,7 +15,7 @@ from app import security
 from app.config import Settings, get_settings, validate_settings
 from app.db import engine
 from app.main import app
-from conftest import PASSWORD
+from conftest import PASSWORD, bidx
 
 ADMIN_ROUTES = [
     ("GET", "/api/admin/dashboard"), ("GET", "/api/admin/users"), ("GET", "/api/admin/hub-posts"),
@@ -251,8 +251,8 @@ def test_control_null_and_bidi_characters_are_stripped(client):
     r = register(client, display_name="Ив\x00ан\x07 ‮Петров\n")
     assert r.status_code == 201
     with engine.connect() as con:
-        name = con.execute(text("SELECT p.display_name FROM profiles p JOIN users u ON u.id = p.user_id WHERE u.email = :e"),
-                           {"e": r.json()["email"]}).scalar_one()
+        name = con.execute(text("SELECT p.display_name FROM profiles p JOIN users u ON u.id = p.user_id WHERE u.email_blind_index = :e"),
+                           {"e": bidx(r.json()["email"])}).scalar_one()
     assert name == "Иван Петров"
 
 

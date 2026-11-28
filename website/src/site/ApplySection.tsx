@@ -1,11 +1,15 @@
+import { Turnstile } from '@marsidev/react-turnstile'
+import type { TurnstileInstance } from '@marsidev/react-turnstile'
 import { Loader2, Send } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { Toaster, usePromiseToast } from '../components/kokonutui/promise-toast'
 import { postJson, RequestError } from '../lib/api'
-import { CONTACT_EMAIL, LIMITS, validateApplication } from '../lib/logic'
+import { CONTACT_EMAIL, LIMITS, turnstileSiteKey, validateApplication } from '../lib/logic'
 import type { Application } from '../lib/logic'
+
+const SITE_KEY = turnstileSiteKey(import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined, import.meta.env.DEV)
 
 const EMPTY: Application = { full_name: '', email: '', city: '', reason: '', experience: '' }
 const field = 'w-full rounded-xl border border-line bg-canvas px-3.5 py-2.5 text-sm outline-none focus:border-sage disabled:opacity-60'
@@ -17,6 +21,21 @@ export default function ApplySection() {
   const inFlight = useRef(false)
   const toaster = usePromiseToast()
   const sending = status === 'sending'
+  const widget = useRef<TurnstileInstance>(null)
+  const token = useRef<string | null>(null)
+  const [verified, setVerified] = useState(false)
+  const setToken = (value: string | null) => {
+    token.current = value
+    setVerified(value !== null)
+  }
+
+  /** Токенът е еднократен: при повторен опит изчакваме нов от джаджата. */
+  async function takeToken(): Promise<string> {
+    for (let i = 0; i < 100 && !token.current; i++) await new Promise((r) => setTimeout(r, 100))
+    const value = token.current
+    if (!value) throw new RequestError('Проверката „не съм робот“ още не е готова. Опитай пак.')
+    return value
+  }
 
   const set = (key: keyof Application) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [key]: e.target.value }))
 
@@ -33,7 +52,8 @@ export default function ApplySection() {
       inFlight.current = true
       setStatus('sending')
       try {
-        await postJson('/api/public/admin-request', payload)
+        const turnstile_token = SITE_KEY ? await takeToken() : undefined
+        await postJson('/api/public/admin-request', { ...payload, turnstile_token })
         setStatus('sent')
         setForm(EMPTY)
       } catch (error) {
@@ -42,6 +62,8 @@ export default function ApplySection() {
         throw error
       } finally {
         inFlight.current = false
+        setToken(null)
+        widget.current?.reset()
       }
     }
     setProblem(null)
@@ -81,9 +103,15 @@ export default function ApplySection() {
         <p className="text-xs text-muted">
           Данните се ползват само за разглеждане на кандидатурата. Виж <Link to="/privacy" className="font-semibold text-sage underline">Политиката за поверителност</Link>.
         </p>
+        {SITE_KEY ? (
+          <Turnstile ref={widget} siteKey={SITE_KEY} options={{ theme: 'light', language: 'bg', size: 'flexible' }}
+            onSuccess={setToken} onExpire={() => setToken(null)} onError={() => setToken(null)} />
+        ) : (
+          <p className="rounded-xl bg-clay-soft p-3 text-sm">Защитата срещу ботове не е настроена — пиши ни на {CONTACT_EMAIL}.</p>
+        )}
         {problem && <p role="alert" className="rounded-xl bg-clay-soft p-3 text-sm">{problem}</p>}
         {status === 'sent' && <p role="status" className="rounded-xl bg-sage-soft p-3 text-sm">Кандидатурата е получена. Благодарим ти!</p>}
-        <button type="submit" disabled={sending} className="flex w-full items-center justify-center gap-2 rounded-2xl bg-sage px-5 py-3 font-semibold text-card hover:bg-sage-dark disabled:opacity-60">
+        <button type="submit" disabled={sending || !SITE_KEY || (!verified && status === 'idle')} className="flex w-full items-center justify-center gap-2 rounded-2xl bg-sage px-5 py-3 font-semibold text-card hover:bg-sage-dark disabled:opacity-60">
           {sending ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
           {status === 'failed' ? 'Опитай пак' : sending ? 'Изпращам…' : 'Изпрати кандидатурата'}
         </button>

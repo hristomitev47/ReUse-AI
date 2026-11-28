@@ -4,6 +4,7 @@
 * Всяка настройка е зададена изрично, за да не влияе локалният backend-python/.env.
 * Истински AI доставчик НИКОГА не се вика: ai._call е заменен, освен ако тестът не поиска друго.
 """
+import base64
 import io
 import json
 import os
@@ -38,6 +39,13 @@ TEST_ENV = {
     "DATABASE_URL": TEST_DATABASE_URL,
     "APP_ENV": "development",
     "JWT_SECRET": secrets.token_urlsafe(48),
+    # еднократни ключове за тази тестова сесия
+    "DATA_ENCRYPTION_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
+    "BLIND_INDEX_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
+    "BACKUP_ENCRYPTION_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
+    "TURNSTILE_SECRET_KEY": "",
+    "TRUST_CLOUDFLARE_HEADERS": "false",
+    "CORS_ORIGIN_PATTERNS": "",
     "JWT_EXPIRE_MINUTES": "60",
     "CORS_ORIGINS": "http://localhost:5173",
     "ALLOWED_HOSTS": "localhost,127.0.0.1,testserver",
@@ -123,6 +131,13 @@ from app.main import app  # noqa: E402
 from app.ratelimit import limiter  # noqa: E402
 
 REAL_AI_CALL = ai._call
+
+
+def bidx(email: str) -> str:
+    """Имейлите са криптирани в SQL — тестовете търсят по blind index, като приложението."""
+    from app.crypto import blind_index
+
+    return blind_index(email)
 REAL_DISPATCH = email_service.dispatch
 PASSWORD = "Passw0rd-test"
 
@@ -210,6 +225,15 @@ def ai_on(settings, monkeypatch):
     fake = Fake()
     monkeypatch.setattr(ai, "_call", fake)
     return fake
+
+
+def stored_photo(scan_id) -> Path:
+    """Криптираният файл на едно сканиране."""
+    from app import photos
+
+    with engine.connect() as con:
+        name = con.execute(text("SELECT photo_file FROM scanned_items WHERE id=:i"), {"i": scan_id}).scalar_one()
+    return photos.private_path(name)
 
 
 class Account:

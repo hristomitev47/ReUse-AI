@@ -35,7 +35,7 @@ const csp = [
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src https://fonts.gstatic.com",
-  "img-src 'self' data: http://127.0.0.1:8000 http://localhost:8000",
+  "img-src 'self' data: blob: http://127.0.0.1:8000 http://localhost:8000",
   "connect-src http://127.0.0.1:8000 http://localhost:8000",
   "object-src 'none'",
   "base-uri 'none'",
