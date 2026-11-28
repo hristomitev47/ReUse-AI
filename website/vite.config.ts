@@ -1,49 +1,44 @@
-import tailwindcss from '@tailwindcss/vite'
-import react from '@vitejs/plugin-react'
-import { readFileSync, writeFileSync } from 'node:fs'
-import { fileURLToPath, URL } from 'node:url'
-import { defineConfig, loadEnv } from 'vite'
-import type { Plugin } from 'vite'
+import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import fs from 'fs';
+import path from 'path';
+import {defineConfig} from 'vite';
 
-const TURNSTILE = 'https://challenges.cloudflare.com'
-
-/** CSP само в билда (dev сървърът на Vite има нужда от inline скриптове). Попълва и dist/_headers. */
-function contentSecurityPolicy(apiUrl: string): Plugin {
-  const connect = ["'self'", ...(apiUrl ? [new URL(apiUrl).origin] : [])].join(' ')
-  const policy = [
-    "default-src 'self'",
-    `script-src 'self' ${TURNSTILE}`,
-    "style-src 'self' 'unsafe-inline'", // motion и Tailwind задават inline стилове
-    "img-src 'self' data:",
-    "font-src 'self'",
-    `connect-src ${connect} ${TURNSTILE}`,
-    "object-src 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-    `frame-src ${TURNSTILE}`,
-  ].join('; ')
+export default defineConfig(() => {
   return {
-    name: 'reuseai-csp',
-    apply: 'build',
-    closeBundle() {
-      const file = fileURLToPath(new URL('./dist/_headers', import.meta.url))
-      writeFileSync(file, readFileSync(file, 'utf8').replaceAll('__API_ORIGIN__', apiUrl ? new URL(apiUrl).origin : ''))
-    },
-    transformIndexHtml: () => [
-      { tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: policy }, injectTo: 'head-prepend' },
+    plugins: [
+      react(),
+      tailwindcss(),
+      // Copies src/assets into dist/ so root-relative URLs like
+      // "/src/assets/images/..." (e.g. generate_image output) still resolve
+      // in production builds. Do not remove.
+      {
+        name: 'copy-unbundled-src-assets',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const distDir = path.resolve(__dirname, 'dist');
+          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distAssets = path.resolve(distDir, 'src/assets');
+          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
+            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+        },
+      },
     ],
-  }
-}
-
-export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, '.', 'VITE_')
-  // В разработка /api се препраща към локалния бекенд — без CORS настройки.
-  const proxy = { '/api': { target: 'http://127.0.0.1:8000', changeOrigin: true } }
-  return {
-    plugins: [react(), tailwindcss(), contentSecurityPolicy(env.VITE_API_BASE_URL ?? '')],
-    build: { assetsInlineLimit: 0 }, // вграждане като data: се блокира от CSP (font-src 'self')
-    resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
-    server: { port: 5174, strictPort: true, proxy },
-    preview: { port: 4174, strictPort: true, proxy },
-  }
-})
+    resolve: {
+      alias: {
+        '@': path.resolve(__dirname, '.'),
+      },
+    },
+    server: {
+      // HMR is disabled in AI Studio via DISABLE_HMR env var.
+      // Do not modify—file watching is disabled to prevent flickering during agent edits.
+      hmr: process.env.DISABLE_HMR !== 'true',
+      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
+      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+    },
+  };
+});

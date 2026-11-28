@@ -1,5 +1,8 @@
 node_modules/
+build/
 dist/
-# Build output of build-apk.bat
-public/downloads/*
-!public/downloads/.gitkeep
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example

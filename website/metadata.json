@@ -1,0 +1,6 @@
+{
+  "name": "ReUse AI",
+  "description": "ReUse AI — дай втори живот на вещите си. Снимай вещ и получи идеи за ремонт, преправяне или предаване.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

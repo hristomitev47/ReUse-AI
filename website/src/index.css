@@ -1,48 +1,259 @@
-@import 'tailwindcss';
-
-/* Сайтът е само светъл ("лесен за очите"): dark: класовете в готовите компоненти не се включват. */
+@import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
-@theme {
-  --color-canvas: #f5f6f0;
-  --color-card: #fcfdf9;
-  --color-surface: #e8ede3;
-  --color-line: #dce2d5;
-  --color-sage: #3b6e52;
-  --color-sage-dark: #2f5842;
-  --color-sage-soft: #dfeadf;
-  --color-clay: #c27852;
-  --color-clay-dark: #9a5733;
-  --color-clay-soft: #f3e3d8;
-  --color-ink: #1f2922;
-  --color-muted: #55614f;
-
-  /* React Bits / Kokonut UI ползват zinc и orange — пренасочваме ги към нашата палитра. */
-  --color-white: #fcfdf9;
-  --color-zinc-50: #f5f6f0;
-  --color-zinc-100: #e8ede3;
-  --color-zinc-200: #dce2d5;
-  --color-zinc-300: #c5cdbd;
-  --color-zinc-400: #7d8877;
-  --color-zinc-500: #5b675e;
-  --color-zinc-600: #465046;
-  --color-zinc-700: #343f36;
-  --color-zinc-800: #27312a;
-  --color-zinc-900: #1f2922;
-  --color-zinc-950: #1a211c;
-  --color-orange-500: #c27852;
-
-  --font-sans: 'Inter Variable', system-ui, sans-serif;
-  --font-display: 'Plus Jakarta Sans Variable', 'Inter Variable', sans-serif;
+:root {
+  --bg-canvas: #f9faf8;
+  --bg-card: #ffffff;
+  --bg-surface: #f1f4ef;
+  --border-line: #e2e7df;
+  --border-line-strong: #cdd5c9;
+  --accent-sage: #2e6046;
+  --accent-sage-dark: #234b36;
+  --accent-sage-soft: #eaf2ed;
+  --accent-clay: #9e5532;
+  --accent-clay-soft: #f8efea;
+  --text-ink: #1a221d;
+  --text-muted: #525e55;
+  --text-on-accent: #ffffff;
 }
 
-html { background: var(--color-canvas); scroll-behavior: smooth; }
-body { margin: 0; color: var(--color-ink); font-family: var(--font-sans); line-height: 1.6; -webkit-font-smoothing: antialiased; }
-h1, h2, h3 { font-family: var(--font-display); line-height: 1.2; }
-:focus-visible { outline: 2px solid var(--color-sage); outline-offset: 2px; }
-section[id] { scroll-margin-top: 5rem; }
+.dark {
+  --bg-canvas: #111613;
+  --bg-card: #18201b;
+  --bg-surface: #202a24;
+  --border-line: #2a362f;
+  --border-line-strong: #3c4d43;
+  --accent-sage: #5ca87e;
+  --accent-sage-dark: #4b946c;
+  --accent-sage-soft: #1a2e23;
+  --accent-clay: #d89068;
+  --accent-clay-soft: #2a201b;
+  --text-ink: #eef2ee;
+  --text-muted: #9ea9a0;
+  --text-on-accent: #0d1711;
+}
+
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-card: var(--bg-card);
+  --color-surface: var(--bg-surface);
+  --color-line: var(--border-line);
+  --color-line-strong: var(--border-line-strong);
+  --color-sage: var(--accent-sage);
+  --color-sage-dark: var(--accent-sage-dark);
+  --color-sage-soft: var(--accent-sage-soft);
+  --color-clay: var(--accent-clay);
+  --color-clay-soft: var(--accent-clay-soft);
+  --color-ink: var(--text-ink);
+  --color-muted: var(--text-muted);
+  --color-on-accent: var(--text-on-accent);
+  --font-sans: "Manrope Variable", system-ui, -apple-system, sans-serif;
+  --font-display: "Manrope Variable", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+html {
+  background-color: var(--bg-canvas);
+  color: var(--text-ink);
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 220ms ease, color 220ms ease;
+}
+
+.dark body {
+  letter-spacing: 0.005em;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  line-height: 1.18;
+  text-wrap: balance;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-sage);
+  outline-offset: 2px;
+}
+
+section[id] {
+  scroll-margin-top: 4.5rem;
+}
+
+/* Плавни, GPU-ускорени анимации в стил Apple.com (само transform и opacity) */
+@keyframes apple-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slide-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-fade-up {
+  animation: apple-up 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-fade-up-delay-1 {
+  animation: apple-up 560ms cubic-bezier(0.22, 1, 0.36, 1) 90ms both;
+}
+
+.animate-fade-up-delay-2 {
+  animation: apple-up 560ms cubic-bezier(0.22, 1, 0.36, 1) 170ms both;
+}
+
+.animate-modal-in {
+  animation: modal-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-backdrop-in {
+  animation: backdrop-in 180ms ease-out both;
+}
+
+.animate-slide-up {
+  animation: slide-up 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Scroll-linked Hero паралакс */
+.hero-parallax-copy {
+  transform: translate3d(0, calc(var(--p, 0) * -22px), 0);
+  opacity: calc(1 - var(--p, 0) * 0.35);
+  will-change: transform, opacity;
+}
+
+.hero-parallax-media {
+  transform: translate3d(0, calc(var(--p, 0) * 16px), 0) scale(calc(1 + var(--p, 0) * 0.04));
+  will-change: transform;
+}
+
+/* Scroll-осветени фрази */
+.apple-statement-line {
+  will-change: opacity, transform;
+  transition: opacity 140ms linear, transform 140ms linear;
+}
+
+/* Поетапно (staggered) появяване на секции и карти */
+.reveal-block {
+  opacity: 0;
+  transform: translate3d(0, 18px, 0);
+  transition:
+    opacity 560ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 560ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.reveal-block[data-visible="true"] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+.apple-stagger-item {
+  opacity: 0;
+  transform: translate3d(0, 22px, 0) scale(0.975);
+  transition:
+    opacity 560ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 560ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease;
+  transition-delay: calc(var(--stagger, 0) * 75ms);
+}
+
+.reveal-block[data-visible="true"] .apple-stagger-item {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.reveal-block[data-visible="true"] .apple-stagger-item:hover {
+  transition-delay: 0ms;
+  transform: translate3d(0, -3px, 0) scale(1);
+}
+
+.bar-fill {
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform 700ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition-delay: calc(var(--bar-delay, 0) * 120ms);
+}
+
+.reveal-block[data-visible="true"] .bar-fill {
+  transform: scaleX(1);
+}
+
+.step-connector-line {
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform 820ms cubic-bezier(0.22, 1, 0.36, 1) 160ms;
+}
+
+.reveal-block[data-visible="true"] .step-connector-line {
+  transform: scaleX(1);
+}
+
+/* Тънка лента за прогрес на четене под хедъра */
+.reading-progress-bar {
+  transform-origin: left center;
+  transform: scaleX(var(--page-scroll, 0));
+  will-change: transform;
+}
 
 @media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-  *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.001ms !important;
+    transition-delay: 0ms !important;
+  }
+  .reveal-block,
+  .apple-stagger-item,
+  .bar-fill,
+  .step-connector-line,
+  .hero-parallax-copy,
+  .hero-parallax-media,
+  .apple-statement-line {
+    opacity: 1 !important;
+    transform: none !important;
+  }
 }
