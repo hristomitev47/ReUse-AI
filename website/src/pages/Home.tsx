@@ -1,18 +1,15 @@
-import { MotionConfig } from 'motion/react'
-import ApplySection from '../site/ApplySection'
-import DownloadSection from '../site/DownloadSection'
 import Features from '../site/Features'
 import Hero from '../site/Hero'
-import Showcase from '../site/Showcase'
+import StatementSection from '../site/StatementSection'
+import WasteContextSection from '../site/WasteContextSection'
 
 export default function Home() {
   return (
-    <MotionConfig reducedMotion="user">
+    <>
       <Hero />
+      <StatementSection />
+      <WasteContextSection />
       <Features />
-      <Showcase />
-      <DownloadSection />
-      <ApplySection />
-    </MotionConfig>
+    </>
   )
 }
