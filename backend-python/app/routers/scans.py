@@ -11,7 +11,7 @@ from ..cache import DASHBOARD, cache
 from ..config import get_settings
 from ..db import get_db
 from ..deps import get_current_user
-from ..images import InvalidImage, process_image
+from ..images import InvalidImage, image_for_ai, process_image
 from ..models import AiIdea, DisposalGuideline, ScannedItem, SystemSetting, User
 from ..pagination import Page, PageParams, page_dict, page_params
 from ..ratelimit import ip_limit, too_many, user_limit
@@ -97,7 +97,7 @@ def analyze(
         cache.invalidate(DASHBOARD)
         succeeded = False
         try:
-            result = ai.analyze_image(image, mime, tools, city, guidance, list(rules.values()))
+            result = ai.analyze_image(*image_for_ai(data), tools, city, guidance, list(rules.values()))
             succeeded = True
         except ai.AINotConfigured as e:
             raise HTTPException(status_code=503, detail={"ai_configured": False, "warning": "AI зрението не е настроено.", "message": str(e)})
@@ -122,7 +122,8 @@ def analyze(
             id=item_id, user_id=user_id, photo_url=f"/api/scans/{item_id}/image", photo_file=saved_file, title=result.title,
             category=result.category, materials=result.materials, repairability=result.repairability,
             safety_flags=result.safety_flags, disposal_tip=result.disposal_tip or None,
-            ai_summary=result.summary or None, ai_model=f"{s.ai_provider}:{s.ai_model}"[:80],
+            ai_summary=ai.summary_text(result) or None, ai_model=f"{s.ai_provider}:{s.ai_model}"[:80],
+            recognition=ai.recognition(result),
         )
         if result.repair_steps:
             item.ideas.append(AiIdea(

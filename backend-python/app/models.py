@@ -124,6 +124,7 @@ class ScannedItem(Base):
     disposal_tip: Mapped[str | None] = mapped_column(Text)
     ai_summary: Mapped[str | None] = mapped_column(Text)
     ai_model: Mapped[str | None] = mapped_column(String(80))
+    recognition: Mapped[dict | None] = mapped_column(JSONB)  # марка, цвят, състояние, увереност, други предмети
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     user: Mapped[User] = relationship()
     ideas: Mapped[list["AiIdea"]] = relationship(

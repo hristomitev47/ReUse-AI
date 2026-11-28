@@ -73,6 +73,8 @@ CREATE TABLE IF NOT EXISTS scanned_items (
     ai_model         VARCHAR(80),
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Допълнителни данни от разпознаването (само добавяне; старите редове остават NULL).
+ALTER TABLE scanned_items ADD COLUMN IF NOT EXISTS recognition JSONB;
 CREATE INDEX IF NOT EXISTS idx_scanned_items_user     ON scanned_items (user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_scanned_items_category ON scanned_items (category);
 COMMENT ON TABLE  scanned_items IS 'Всяко сканиране на вещ със снимка и AI диагноза.';

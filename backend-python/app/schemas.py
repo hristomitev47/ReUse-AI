@@ -243,6 +243,7 @@ class ScanOut(Out):
     photo_url: str | None
     created_at: datetime
     ideas: list[IdeaOut]
+    recognition: dict | None = None  # ново поле; старите клиенти го пренебрегват
 
 
 # ---------- hub ----------

@@ -58,7 +58,66 @@ class AIIdea(BaseModel):
     required_tools: Annotated[list[_text(60)], _bounded(15)] = Field(default_factory=list)
 
 
+Condition = Literal["new", "like_new", "good", "fair", "poor", "unknown"]
+LOW_CONFIDENCE = 0.6
+_NOT_A_BRAND = {"", "unknown", "none", "null", "n/a", "неизвестна", "неизвестен", "няма", "не се вижда", "без марка"}
+
+
+def _confidence(value):
+    """0..1; приема и проценти. Всичко друго значи "не знаем"."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    value = value / 100 if value > 1 else value
+    return round(float(value), 2) if 0 <= value <= 1 else None
+
+
+Confidence = Annotated[float | None, BeforeValidator(_confidence)]
+SafeCondition = Annotated[Condition, BeforeValidator(lambda v: v if v in Condition.__args__ else "unknown")]
+SafeCategory = Annotated[Category, BeforeValidator(lambda v: v if v in Category.__args__ else "other")]
+
+
+def _strings(max_items: int, max_len: int):
+    """Списък от низове. null, не-списък и не-низове не бива да провалят цялото сканиране."""
+    clean = BeforeValidator(lambda v: [x for x in v if isinstance(x, str) and x.strip()][:max_items] if isinstance(v, list) else [])
+    return Annotated[list[_text(max_len)], clean]
+
+
+def _objects(value):
+    """Само предметите с име; счупен запис се пропуска. Незадължителните низове с друг тип стават null."""
+    if not isinstance(value, list):
+        return []
+    named = [dict(x) for x in value if isinstance(x, dict) and isinstance(x.get("name"), str) and x["name"].strip()]
+    for item in named:
+        for key in ("brand", "brand_evidence"):
+            if not isinstance(item.get(key), str):
+                item[key] = None
+        item.pop("uncertain", None)  # решава се от сървъра
+    return named[:7]
+
+
+MaybeText = Annotated[str | None, BeforeValidator(lambda v: v if isinstance(v, str) else None)]
+
+
+class AIObject(BaseModel):
+    name: _text(120)
+    category: SafeCategory = "other"
+    brand: _text(60) | None = None
+    brand_evidence: _text(160) | None = None
+    colors: _strings(5, 40) = Field(default_factory=list)
+    materials: _strings(8, 60) = Field(default_factory=list)
+    condition: SafeCondition = "unknown"
+    confidence: Confidence = None
+    uncertain: bool = False
+
+
 class AIResult(BaseModel):
+    brand: MaybeText = None
+    brand_evidence: MaybeText = None
+    colors: _strings(5, 40) = Field(default_factory=list)
+    condition: SafeCondition = "unknown"
+    confidence: Confidence = None
+    uncertainty_reasons: _strings(5, 160) = Field(default_factory=list)
+    other_objects: Annotated[list[AIObject], BeforeValidator(_objects)] = Field(default_factory=list)
     title: _text(120)
     category: Category = "other"
     materials: Annotated[list[_text(60)], _bounded(15)] = Field(default_factory=list)
@@ -70,10 +129,23 @@ class AIResult(BaseModel):
     disposal_tip: _text(600, multiline=True) = ""
 
 
-PROMPT = """Ти си Майстор Ежко — AI помощник за повторна употреба на вещи в България. Анализирай снимката на вещта.
+PROMPT = """Ти си Майстор Ежко — AI помощник за повторна употреба на вещи в България. Разпознай вещите втора употреба на снимката.
+Правила за разпознаване:
+- Снимката може да е с разхвърлян фон, слаба светлина, необичаен ъгъл или частично скрита вещ. Гледай формата, частите и пропорциите; не бъркай фона с вещта.
+- Основната вещ е най-големият/централният предмет. Всеки ДРУГ отделен предмет, който си заслужава, опиши в other_objects (най-много 7). Части от една вещ не са отделни предмети.
+- НИКОГА не измисляй. brand попълвай САМО ако ясно виждаш надпис или лого, и опиши какво виждаш в brand_evidence; иначе и двете са null. Не посочвай модел, година, размер или цена, които не се четат на снимката.
+- condition се оценява само по видимото; ако не личи, "unknown".
+- confidence е от 0 до 1: колко си сигурен какво е вещта. При съмнение дай ниска стойност, използвай общо име ("уред", "метална кутия") и обясни в uncertainty_reasons.
+- Ако на снимката няма разпознаваема вещ, confidence е под 0.3.
 Отговори САМО с валиден JSON (без markdown) на БЪЛГАРСКИ, със следната структура:
 {
- "title": "кратко име на вещта",
+ "title": "кратко име на основната вещ",
+ "brand": "марка или null", "brand_evidence": "видимият надпис/лого или null",
+ "colors": ["цвят", ...],
+ "condition": "new|like_new|good|fair|poor|unknown",
+ "confidence": 0.0,
+ "uncertainty_reasons": ["защо не си сигурен"],
+ "other_objects": [{"name": "...", "category": "...", "brand": null, "brand_evidence": null, "colors": [], "materials": [], "condition": "unknown", "confidence": 0.0}],
  "category": "furniture|electronics|textile|kitchenware|toys|tools|other",
  "materials": ["материал", ...],
  "repairability": цяло число 0-10,
@@ -120,7 +192,7 @@ def _call_gemini(prompt: str, image: bytes, mime: str) -> str:
         response = client.models.generate_content(
             model=s.ai_model,
             contents=[genai_types.Part.from_bytes(data=image, mime_type=mime), prompt],
-            config=genai_types.GenerateContentConfig(response_mime_type="application/json"),
+            config=genai_types.GenerateContentConfig(response_mime_type="application/json", temperature=0.2),
         )
     except (genai_errors.APIError, genai_errors.UnknownApiResponseError) as e:
         log.warning("Gemini върна грешка: status=%s", getattr(e, "code", None))
@@ -173,6 +245,68 @@ def _call(prompt: str, image: bytes, mime: str) -> str:
     raise AINotConfigured(f"Непознат AI_PROVIDER: {provider}")
 
 
+def _check_brand(item) -> str | None:
+    """Марка без видимо доказателство се маха. Връща махнатата стойност."""
+    brand = (item.brand or "").strip()
+    real = brand.lower() not in _NOT_A_BRAND
+    if real and (item.brand_evidence or "").strip():
+        return None
+    item.brand = item.brand_evidence = None
+    return brand if real else None
+
+
+def _without(text: str, brand: str | None) -> str:
+    """Маха марката като цели думи, без значение от главни/малки букви (и не реже части от други думи)."""
+    if not brand:
+        return text
+    key = lambda word: word.strip(".,;:!?()[]\"'„“”-").casefold()
+    words, target = text.split(), [key(w) for w in brand.split()]
+    kept, i = [], 0
+    while i < len(words):
+        if [key(w) for w in words[i:i + len(target)]] == target:
+            i += len(target)
+        else:
+            kept.append(words[i])
+            i += 1
+    return " ".join(kept)
+
+
+def finalize(result: AIResult) -> AIResult:
+    """Правилата, които не оставяме на модела: марка само с доказателство, несигурното се обозначава."""
+    if result.brand:
+        result.brand = clean_text(result.brand)[:60]
+    dropped = _check_brand(result)
+    result.title = _without(result.title, dropped) or "Неразпозната вещ"
+    result.summary = _without(result.summary, dropped)
+    for item in result.other_objects:
+        item.name = _without(item.name, _check_brand(item)) or "Неразпозната вещ"
+        item.uncertain = item.confidence is None or item.confidence < LOW_CONFIDENCE
+    return result
+
+
+def is_uncertain(result: AIResult) -> bool:
+    return result.confidence is not None and result.confidence < LOW_CONFIDENCE
+
+
+def summary_text(result: AIResult) -> str:
+    """Старите версии на приложението показват само summary — затова бележките са и тук."""
+    parts = []
+    if is_uncertain(result):
+        parts.append(f"⚠ Не съм сигурен какво е това (увереност {round(result.confidence * 100)}%). Провери, преди да действаш.")
+    parts.append(result.summary)
+    if result.other_objects:
+        parts.append("На снимката има и: " + ", ".join(o.name + (" (?)" if o.uncertain else "") for o in result.other_objects) + ".")
+    return " ".join(p for p in parts if p)[:1500]
+
+
+def recognition(result: AIResult) -> dict:
+    return {
+        "product_name": result.title, "brand": result.brand, "colors": result.colors, "condition": result.condition,
+        "confidence": result.confidence, "uncertain": is_uncertain(result), "uncertainty_reasons": result.uncertainty_reasons,
+        "other_objects": [o.model_dump(exclude={"brand_evidence"}) for o in result.other_objects],
+    }
+
+
 def analyze_image(image: bytes, mime: str, tools: list[str], city: str, guidance: str,
                   rules: list[str] | None = None) -> AIResult:
     s = get_settings()
@@ -185,7 +319,7 @@ def analyze_image(image: bytes, mime: str, tools: list[str], city: str, guidance
     try:
         # Общ краен срок: httpx таймаутите са на отделна операция и не стигат при "капещ" отговор.
         raw = future.result(timeout=s.ai_timeout_seconds)
-        return AIResult.model_validate(_extract_json(raw))
+        return finalize(AIResult.model_validate(_extract_json(raw)))
     except (TimeoutError, httpx.TimeoutException) as e:
         future.cancel()
         log.warning("AI извикването изтече (%s s).", s.ai_timeout_seconds)
