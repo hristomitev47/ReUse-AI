@@ -46,12 +46,8 @@ start-all.bat · stop-all.bat · render.yaml · docker-compose.yml
 
 Проверка: `https://<услугата>.onrender.com/health` → `200`.
 
-**3. Cloudflare (сайт):** в `website/.env.production` задай `VITE_API_URL=https://<услугата>.onrender.com`, после:
-```bash
-cd website && npm run build && npx wrangler deploy
-```
 
-**4. Android и админ панел:** сложи адреса в `mobile-android/gradle.properties` →
+**3. Android и админ панел:** сложи адреса в `mobile-android/gradle.properties` →
 `REUSE_CLOUD_API_URL=https://<услугата>.onrender.com/`, после `scripts\build-apk.bat`.
 За админ панела: `VITE_API_BASE_URL=...` в `admin-electron/.env.local`.
 
