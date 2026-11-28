@@ -174,6 +174,7 @@ private fun MainShell(vm: AppViewModel, profile: bg.reuseai.app.data.ProfileDto)
                     onSendComment = vm::sendComment, hasNext = vm.hubHasNext, onReload = vm::loadHub,
                     onLoadMore = vm::loadMoreHub, likingIds = vm.likingIds, commentSending = vm.commentSending,
                     commentsError = vm.commentsError, onReloadComments = vm::loadComments,
+                    query = vm.hubQuery, onSearch = vm::searchHub,
                 )
                 Route.Profile -> ProfileScreen(
                     profile = profile, busy = vm.profileBusy, message = vm.profileMessage, onSave = vm::saveProfile,

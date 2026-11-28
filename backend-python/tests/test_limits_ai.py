@@ -217,13 +217,13 @@ def test_retry_after_a_timeout_works(client, make_user, ai_on):
     assert analyze(client, user, photo, **{"Idempotency-Key": "retry-key-0001"}).status_code == 200
 
 
-@pytest.mark.parametrize("provider", ["gemini", "anthropic", "openai"])
-def test_real_provider_client_uses_timeouts_and_keeps_key_out_of_url(settings, monkeypatch, provider):
+@pytest.mark.parametrize("provider", ["anthropic", "openai"])
+def test_rest_provider_client_uses_timeouts_and_keeps_key_out_of_url(settings, monkeypatch, provider):
     s = settings(ai_provider=provider, ai_timeout_seconds=25, **{f"{provider}_api_key": "test-key-not-real"})
     seen = {}
 
     def handler(request):
-        seen.update(url=str(request.url), headers=dict(request.headers), timeout=request.extensions["timeout"])
+        seen.update(url=str(request.url), timeout=request.extensions["timeout"])
         raise httpx.ReadTimeout("slow", request=request)
 
     real_client = httpx.Client
@@ -233,6 +233,56 @@ def test_real_provider_client_uses_timeouts_and_keeps_key_out_of_url(settings, m
         ai.analyze_image(b"x", "image/jpeg", [], "София", "")
     assert seen["timeout"] == {"connect": 5.0, "read": 25, "write": 25, "pool": 25}
     assert s.ai_key not in seen["url"]
+
+
+def fake_gemini(monkeypatch, outcome):
+    """Истинският google-genai клиент с подменен HTTP транспорт — нищо не излиза в мрежата."""
+    from google import genai
+
+    seen = {}
+
+    def handler(request):
+        seen.update(url=str(request.url), headers=dict(request.headers), body=request.content.decode(), calls=seen.get("calls", 0) + 1)
+        return outcome(request)
+
+    real = genai.Client
+
+    def build(api_key, http_options):
+        seen.update(timeout_ms=http_options.timeout)
+        http_options.httpx_client = httpx.Client(transport=httpx.MockTransport(handler))
+        return real(api_key=api_key, http_options=http_options)
+
+    monkeypatch.setattr(ai.genai, "Client", build)
+    monkeypatch.setattr(ai, "_call", REAL_AI_CALL)
+    return seen
+
+
+def test_gemini_uses_the_sdk_with_model_image_and_json(settings, monkeypatch):
+    settings(ai_provider="gemini", ai_model="gemini-3.8-flash", gemini_api_key="test-key-not-real")
+    reply = {"candidates": [{"content": {"role": "model", "parts": [{"text": fake_ai_json()}]}}]}
+    seen = fake_gemini(monkeypatch, lambda _: httpx.Response(200, json=reply))
+    result = ai.analyze_image(b"x", "image/jpeg", [], "София", "", ["Предупреждавай за остри ръбове"])
+    assert result.title == "Тестов стол"
+    assert "gemini-3.8-flash:generateContent" in seen["url"] and "test-key-not-real" not in seen["url"]
+    assert seen["headers"]["x-goog-api-key"] == "test-key-not-real" and seen["timeout_ms"] == 25000
+    assert "image/jpeg" in seen["body"] and "application/json" in seen["body"]
+
+
+@pytest.mark.parametrize("outcome,error", [
+    ("timeout", ai.AITimeout), (500, ai.AIFailure), (429, ai.AIFailure), (400, ai.AIFailure),
+])
+def test_gemini_errors_are_mapped_and_not_retried(settings, monkeypatch, outcome, error):
+    settings(ai_provider="gemini", gemini_api_key="test-key-not-real")
+
+    def respond(request):
+        if outcome == "timeout":
+            raise httpx.ReadTimeout("slow", request=request)
+        return httpx.Response(outcome, json={"error": {"code": outcome, "message": "secret-internal"}})
+
+    seen = fake_gemini(monkeypatch, respond)
+    with pytest.raises(error) as caught:
+        ai.analyze_image(b"x", "image/jpeg", [], "София", "")
+    assert "secret-internal" not in str(caught.value) and seen["calls"] == 1
 
 
 def test_ai_text_is_cleaned_and_truncated(client, make_user, ai_on):

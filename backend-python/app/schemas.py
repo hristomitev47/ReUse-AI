@@ -45,6 +45,7 @@ def _city(v: str) -> str:
 
 # По желание: "" означава "непосочен".
 City = Annotated[str, BeforeValidator(_single), Field(max_length=80), AfterValidator(_city)]
+Bio = Annotated[str, BeforeValidator(_multi), Field(max_length=280)]
 Caption = Annotated[str, BeforeValidator(_multi), Field(max_length=500)]
 CommentText = Annotated[str, BeforeValidator(_multi), Field(min_length=1, max_length=500)]
 Reason = Annotated[str, BeforeValidator(_single), Field(max_length=300)]
@@ -163,6 +164,7 @@ class ProfileOut(BaseModel):
     display_name: str
     city: str
     avatar_url: str | None
+    bio: str | None
     email_verified: bool
     email_marketing_opt_in: bool
     tools: list[str]
@@ -187,6 +189,7 @@ class TokenOut(BaseModel):
 class ProfileUpdate(In):
     display_name: DisplayName | None = None
     city: City | None = None
+    bio: Bio | None = None
     tools: list[str] | None = Field(default=None, max_length=30)
 
     @field_validator("tools")
@@ -298,7 +301,21 @@ class SafetyRule(In):
     enabled: StrictBool
 
 
+class GuidelineItem(In):
+    city: Annotated[str, BeforeValidator(_single), Field(min_length=1, max_length=80)]  # "*" = всички градове
+    material: Annotated[str, BeforeValidator(_single), Field(min_length=1, max_length=80)]
+    guidance: Annotated[str, BeforeValidator(_single), Field(min_length=1, max_length=500)]
+
+
 class SystemSettingsUpdate(In):
     item_categories: list[CategoryItem] | None = Field(default=None, max_length=50)
     safety_rules: list[SafetyRule] | None = Field(default=None, max_length=50)
     cities: list[City] | None = Field(default=None, max_length=200)
+    disposal_guidelines: list[GuidelineItem] | None = Field(default=None, max_length=200)
+
+    @field_validator("disposal_guidelines")
+    @classmethod
+    def unique_guidelines(cls, v):
+        if v is not None and len({(g.city, g.material) for g in v}) != len(v):
+            raise ValueError("Град и материал не може да се повтарят.")
+        return v

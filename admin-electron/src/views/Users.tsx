@@ -59,7 +59,12 @@ export default function Users() {
                   <Td className="font-semibold">{u.display_name} {u.is_verified && <BadgeCheck size={14} className="ml-1 inline text-sage" />}</Td>
                   <Td className="text-muted">{u.email}{!u.email_verified && <span className="ml-2"><Badge tone="amber">непотвърден</Badge></span>}</Td>
                   <Td>{u.city || '—'}</Td>
-                  <Td>{u.eco_level}</Td>
+                  <Td>
+                    <select aria-label={`Еко ниво на ${u.display_name}`} value={u.eco_level} disabled={action.busy.has(u.user_id)}
+                      onChange={(e) => patch(u.user_id, { eco_level: Number(e.target.value) })} className="rounded-lg border border-line bg-canvas px-1.5 py-1 text-sm">
+                      {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}
+                    </select>
+                  </Td>
                   <Td>{u.kg_saved.toString().replace('.', ',')}</Td>
                   <Td><Badge tone={u.role === 'user' ? 'neutral' : 'clay'}>{u.role}</Badge></Td>
                   <Td><Badge tone={u.status === 'active' ? 'sage' : 'rose'}>{u.status}</Badge></Td>

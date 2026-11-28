@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChatBubbleOutline
@@ -75,10 +78,23 @@ fun HubScreen(
     commentSending: Boolean,
     commentsError: String?,
     onReloadComments: (String) -> Unit,
+    query: String,
+    onSearch: (String) -> Unit,
 ) {
     ScreenScaffold {
         Text("Еко Хъб", style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
         Text("Идеи от AI, споделени от хора като теб.", fontSize = 13.sp, color = TextMuted)
+
+        var typed by remember(query) { mutableStateOf(query) }
+        ReField(
+            typed, { typed = it.take(60) }, "Търси в идеите",
+            keyboard = KeyboardOptions(imeAction = ImeAction.Search),
+            actions = KeyboardActions(onSearch = { onSearch(typed) }),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ReButton("Търси", onClick = { onSearch(typed) }, filled = false, modifier = Modifier.weight(1f))
+            if (query.isNotEmpty()) ReButton("Изчисти", onClick = { typed = ""; onSearch("") }, filled = false, modifier = Modifier.weight(1f))
+        }
 
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill("Всички", active = category == null, onClick = { onCategory(null) })

@@ -87,19 +87,19 @@ ADMIN_CONTACT_EMAIL=reuseai.project@gmail.com
 
 ## AI сканиране
 
-Анализът на снимки ползва реален AI доставчик. Добави **един** ключ в `backend-python\.env` и рестартирай бекенда:
+По подразбиране: **Google Gemini** чрез официалния `google-genai` SDK. В `backend-python\.env`:
 
 ```env
-AI_PROVIDER=anthropic        # anthropic | openai | gemini
-AI_MODEL=claude-sonnet-5-5
-ANTHROPIC_API_KEY=...
+AI_PROVIDER=gemini
+AI_MODEL=gemini-3.8-flash
+GEMINI_API_KEY=...            # от Google AI Studio; без него сканирането връща 503
 ```
 
-Без ключ `POST /api/scans/analyze` връща **503** с `{ "detail": { "ai_configured": false, "warning": ..., "message": ... } }` —
-приложението показва ясно съобщение, а резултатите не се измислят.
+Поддържат се и `anthropic` / `openai` (по HTTP). Без ключ `POST /api/scans/analyze` връща ясна грешка и нищо не се измисля.
+**С истински ключ още не е тествано** — тестовете ползват подменен транспорт.
 
-За Gemini: `AI_PROVIDER=gemini`, `AI_MODEL=<модел с поддръжка на изображения>`, `GEMINI_API_KEY=...`.
-Таймаутите, таваните и почистването на отговора важат еднакво за трите доставчика.
+Правилата за безопасност от админ панела се добавят към подсказката; „Блокирай ремонт на ток“ се налага и от сървъра
+(за категория „електроника“ стъпките се заменят с „потърси електротехник“).
 
 ## API (накратко)
 
@@ -108,7 +108,7 @@ ANTHROPIC_API_KEY=...
 * Auth: `POST /api/auth/register`, `verify-register`, `login`, `verify-login`, `resend-code`, `GET /api/auth/me`,
   `GET/POST /api/auth/unsubscribe`
 * Изтриване: `POST /api/profile/me/delete-code`, `DELETE /api/profile/me`
-* Публични: `GET /api/public/stats`, `POST /api/public/admin-request`, `POST /api/public/unsubscribe-request`
+* Публични: `GET /api/public/stats`, `GET /api/public/config` (градове и категории от админ панела), `POST /api/public/admin-request`, `POST /api/public/unsubscribe-request`
 * Сканиране: `POST /api/scans/analyze`, `GET /api/scans/my`
 * Хъб: `GET/POST /api/hub/posts`, `POST /api/hub/posts/{id}/like`, `GET/POST /api/hub/posts/{id}/comments`
 * Профил: `GET/PUT /api/profile`, `GET/PUT /api/settings`
@@ -175,12 +175,12 @@ ANTHROPIC_API_KEY=...
 | Информационните имейли минават само през `informational_mail` — с подписан (HMAC) линк за отписване и `List-Unsubscribe` | `email_service.py`, `unsubscribe.py` |
 | Изтриване: парола или код; каскадно в SQL, файловете от диска, поправени броячи; админ профил не се трие така | `account.py`, `routers/profile.py` |
 | Изтрит демо профил не „възкръсва“ (демо данни само в празна база) | `init_db.py` |
-| Събират се само имейл, име, хеш на паролата, по желание град и инструменти | `schemas.py`; други полета → 422 |
+| Събират се само имейл, име, хеш на паролата, по желание град, „За мен“ и инструменти | `schemas.py`; други полета → 422 |
 | Кандидатури: проверка, лимит по IP и имейл, без дубликати, дневен таван на писмата; не се праща поща на кандидата | `routers/public.py` |
 | Публичната статистика са само три сбора | `routers/public.py` |
 
-Полетата „квартал“ и „за мен“ вече **не се събират и не се показват**; заварените им стойности остават в базата
-(колоните не са изтрити). За да ги изчистиш: `UPDATE profiles SET neighborhood = NULL, bio = NULL;`
+„Квартал“ **не се събира и не се показва**; „За мен“ (по желание, до 280 знака) се редактира в профила. За да изчистиш
+старите квартали: `UPDATE profiles SET neighborhood = NULL;`
 
 ## Публичен сайт (`website/`)
 
@@ -206,6 +206,24 @@ build-apk.bat https://api.tvoyat-domein.bg/    :: за истински теле
 ```
 Файлът отива в `website/public/downloads/ReUseAI.apk` (не се качва в Git). Това е **debug билд**, подписан с локален
 ключ — сайтът го казва. За истинско разпространение трябва release билд с твой ключ за подписване.
+
+## Функционален статус (проверен на 28.11.2026)
+
+Проверено на живо срещу временна база, с фалшиво AI и без изпращане на имейли:
+
+| Приложение | Преминати стъпки |
+|---|---|
+| Android (емулатор), 29/29 | регистрация → код → повторно изпращане след 60 s; снимка от галерията → идеи → „Публикувай идеята в Хъба“; търсене, категории, харесване, коментар; редакция на профил с „За мен“; тема в SQL; изход; вход с код; токенът оцелява рестарт; изтриване на профила |
+| Админ панел, 17/17 | вход с код; табло; верификация, еко ниво, блокиране; одобри / Избор на Ежко / премахни; журнал; кандидатури; настройки; CSV |
+| Уебсайт, 21/21 | броячи, 5 екрана, APK, форма с грешка и повторен опит, 6-те страници, без външни заявки |
+
+**Не работи още / не е проверено:**
+* Истински имейли — входът в Gmail SMTP се проваля (нужна е 16-знакова „парола за приложения“).
+* Истински Gemini анализ — няма `GEMINI_API_KEY`.
+* Превключвателите за известия само се записват; приложението още няма известия.
+* Настройката `auto_review` няма дефинирано поведение и е скрита в панела.
+* Камерата на емулатора (пътят от галерията е проверен), истински телефон, release билд, хостинг.
+* Коренните `src/`, `index.html`, `package.json` са **стар макет от Фаза 1** (виж `src/README.md`).
 
 ## Модел на заплахите
 
@@ -389,13 +407,7 @@ gradlew.bat testDebugUnitTest assembleDebug
 ### Последен проверен резултат (28.11.2026; Windows 11, Python 3.14, PostgreSQL 16.4, Node 24)
 
 ```text
-backend   442 passed, 1 warning in 90.06s   (предупреждението е за остарял TestClient в Starlette)
-            85 test_auth_security      11 test_authz_privacy       4 test_backup_restore
-            12 test_database           75 test_email_account      39 test_http_hardening
-            36 test_limits_ai          10 test_live_server        53 test_pagination_duplicates
-            97 test_static_audit       20 test_uploads
-          login timing: known=202 ms  unknown=201 ms  ratio=0.99
-          live backup: 55649 bytes, 15 tables, 84 rows, 7 user profiles identical after restore
+backend   447 passed (вкл. test_end_to_end: пълният път регистрация → изтриване)
 website   npm test 6/6 · npm run build без грешки · npm audit: 0 vulnerabilities
 admin     npm test 7/7 · npm run build без грешки · SMOKE OK (12 checks) · npm audit: 0 vulnerabilities
 android   testDebugUnitTest 11/11 · assembleDebug BUILD SUCCESSFUL (1 предупреждение: остаряла икона Send)

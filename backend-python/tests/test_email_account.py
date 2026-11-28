@@ -274,7 +274,7 @@ def test_suspended_user_cannot_redeem_a_code(client, make_user, outbox):
 
 
 # ---------------------------------------------------------------- минимизиране на данните
-@pytest.mark.parametrize("field", ["phone", "birth_date", "address", "neighborhood", "bio"])
+@pytest.mark.parametrize("field", ["phone", "birth_date", "address", "neighborhood"])
 def test_unneeded_personal_data_is_not_accepted(client, make_user, field):
     assert register(client, **{field: "x"})[1].status_code == 422
     assert client.put("/api/profile", headers=make_user().headers, json={field: "x"}).status_code == 422
@@ -285,7 +285,7 @@ def test_city_and_tools_are_optional(client, outbox):
     assert r.status_code == 201
     profile = verify(client, "register", email, last_code(outbox, email)).json()["profile"]
     assert profile["city"] == "" and profile["tools"] == [] and profile["email_marketing_opt_in"] is False
-    assert "neighborhood" not in profile and "bio" not in profile
+    assert "neighborhood" not in profile and profile["bio"] is None
 
 
 def test_user_table_has_no_phone_birthday_or_street_columns():

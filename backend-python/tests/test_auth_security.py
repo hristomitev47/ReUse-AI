@@ -28,7 +28,7 @@ ADMIN_ROUTES = [
 PUBLIC = {
     ("GET", "/api/health"), ("POST", "/api/auth/register"), ("POST", "/api/auth/login"),
     ("POST", "/api/auth/verify-register"), ("POST", "/api/auth/verify-login"), ("POST", "/api/auth/resend-code"),
-    ("GET", "/api/auth/unsubscribe"), ("GET", "/api/public/stats"), ("POST", "/api/public/admin-request"),
+    ("GET", "/api/auth/unsubscribe"), ("GET", "/api/public/stats"), ("GET", "/api/public/config"), ("POST", "/api/public/admin-request"),
     ("POST", "/api/public/unsubscribe-request"),
 }
 

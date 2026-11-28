@@ -184,7 +184,7 @@ fun IdeasScreen(
         if (upcycle.isNotEmpty()) {
             ReField(caption, { caption = it.take(500) }, "Кажи нещо за идеята (по желание)", singleLine = false)
             if (shareMessage != null) ErrorBox(shareMessage)
-            ReButton("Сподели идеята в Хъба", onClick = { onShare(caption) }, clay = true, enabled = selectedIdeaId != null, loading = shareBusy)
+            ReButton("Публикувай идеята в Хъба", onClick = { onShare(caption) }, clay = true, enabled = selectedIdeaId != null, loading = shareBusy)
         }
     }
 }

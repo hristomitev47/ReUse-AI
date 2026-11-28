@@ -84,6 +84,7 @@ fun ProfileScreen(
     var name by remember(profile) { mutableStateOf(profile.displayName) }
     var city by remember(profile) { mutableStateOf(profile.city) }
     var tools by remember(profile) { mutableStateOf(profile.tools) }
+    var bio by remember(profile) { mutableStateOf(profile.bio.orEmpty()) }
 
     ScreenScaffold {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -103,6 +104,7 @@ fun ProfileScreen(
                 }
             }
         }
+        if (!profile.bio.isNullOrBlank()) Text(profile.bio, fontSize = 13.sp, color = TextMuted)
         if (message != null) ErrorBox(message)
 
         ReCard(container = SageSoft) {
@@ -145,11 +147,12 @@ fun ProfileScreen(
             ReField(name, { name = it.take(52) }, "Име")
             SectionTitle("Град")
             CityDropdown(city, { city = it })
+            ReField(bio, { bio = it.take(280) }, "За мен (по желание)", singleLine = false)
             SectionTitle("Инструменти у дома")
             ToolChips(tools) { t -> tools = if (t in tools) tools - t else tools + t }
             ReButton("Запази", onClick = {
                 // Редакторът се затваря чак след успешен запис; при грешка въведеното остава.
-                onSave(ProfileUpdate(displayName = name.trim(), city = city, tools = tools)) { editing = false }
+                onSave(ProfileUpdate(displayName = name.trim(), city = city, bio = bio.trim(), tools = tools)) { editing = false }
             }, enabled = name.trim().length >= 2, loading = busy)
             ReButton("Отказ", onClick = { editing = false }, filled = false)
         }

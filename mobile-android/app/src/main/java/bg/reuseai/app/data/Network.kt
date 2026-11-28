@@ -42,6 +42,7 @@ interface ApiService {
     @HTTP(method = "DELETE", path = "api/profile/me", hasBody = true)
     suspend fun deleteAccount(@Body body: DeleteAccountRequest): DeletedDto
     @GET("api/auth/me") suspend fun me(): ProfileDto
+    @GET("api/public/config") suspend fun config(): ConfigDto
 
     @Multipart
     @POST("api/scans/analyze")

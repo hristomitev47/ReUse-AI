@@ -128,6 +128,12 @@ export function ViewHeader({ title, desc, onRefresh, loading, extra }: { title: 
   )
 }
 
+/** Имената на категориите са редактируеми в „Настройки“. */
+export async function loadCategoryNames() {
+  const config = await api.get<{ categories: { id: string; name: string }[] }>('/api/public/config')
+  for (const c of config.categories) CATEGORY_BG[c.id] = c.name
+}
+
 export const fmtDate = (s: string | null) => (s ? new Date(s).toLocaleString('bg-BG', { dateStyle: 'short', timeStyle: 'short' }) : '—')
 
 export const CATEGORY_BG: Record<string, string> = {

@@ -1,0 +1,48 @@
+@import 'tailwindcss';
+
+/* Сайтът е само светъл ("лесен за очите"): dark: класовете в готовите компоненти не се включват. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-canvas: #f5f6f0;
+  --color-card: #fcfdf9;
+  --color-surface: #e8ede3;
+  --color-line: #dce2d5;
+  --color-sage: #3b6e52;
+  --color-sage-dark: #2f5842;
+  --color-sage-soft: #dfeadf;
+  --color-clay: #c27852;
+  --color-clay-dark: #9a5733;
+  --color-clay-soft: #f3e3d8;
+  --color-ink: #1f2922;
+  --color-muted: #55614f;
+
+  /* React Bits / Kokonut UI ползват zinc и orange — пренасочваме ги към нашата палитра. */
+  --color-white: #fcfdf9;
+  --color-zinc-50: #f5f6f0;
+  --color-zinc-100: #e8ede3;
+  --color-zinc-200: #dce2d5;
+  --color-zinc-300: #c5cdbd;
+  --color-zinc-400: #7d8877;
+  --color-zinc-500: #5b675e;
+  --color-zinc-600: #465046;
+  --color-zinc-700: #343f36;
+  --color-zinc-800: #27312a;
+  --color-zinc-900: #1f2922;
+  --color-zinc-950: #1a211c;
+  --color-orange-500: #c27852;
+
+  --font-sans: 'Inter Variable', system-ui, sans-serif;
+  --font-display: 'Plus Jakarta Sans Variable', 'Inter Variable', sans-serif;
+}
+
+html { background: var(--color-canvas); scroll-behavior: smooth; }
+body { margin: 0; color: var(--color-ink); font-family: var(--font-sans); line-height: 1.6; -webkit-font-smoothing: antialiased; }
+h1, h2, h3 { font-family: var(--font-display); line-height: 1.2; }
+:focus-visible { outline: 2px solid var(--color-sage); outline-offset: 2px; }
+section[id] { scroll-margin-top: 5rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+}

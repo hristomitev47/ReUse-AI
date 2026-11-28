@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import type { ComponentType } from 'react'
 import { ClipboardList, Database, LayoutDashboard, LogOut, Settings, ShieldAlert, UserCheck, Users as UsersIcon } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { session, setUnauthorizedHandler } from './api'
+import { api, session, setUnauthorizedHandler } from './api'
+import { loadCategoryNames } from './hooks'
 import { Mascot } from './ui'
 import ErrorBoundary from './ErrorBoundary'
 import Login from './views/Login'
@@ -27,6 +28,7 @@ const nav: { id: string; label: string; icon: LucideIcon; View: ComponentType }[
 export default function App() {
   const [authed, setAuthed] = useState(() => session.get() !== null)
   const [name, setName] = useState('Администратор')
+  const [email, setEmail] = useState('')
   const [active, setActive] = useState('dashboard')
 
   const logout = () => {
@@ -34,6 +36,12 @@ export default function App() {
     setAuthed(false)
   }
   useEffect(() => setUnauthorizedHandler(logout), [])
+  useEffect(() => {
+    if (!authed) return
+    // Кой е влязъл — от сървъра (оцелява и след презареждане). Грешките тук се показват от самите екрани.
+    api.get<{ display_name: string; email: string }>('/api/auth/me').then((me) => { setName(me.display_name); setEmail(me.email) }).catch(() => {})
+    loadCategoryNames().catch(() => {})
+  }, [authed])
 
   if (!authed) {
     return <Login onLoggedIn={(n) => { setName(n); setAuthed(true) }} />
@@ -59,7 +67,7 @@ export default function App() {
           ))}
         </nav>
         <div className="mt-auto space-y-2 rounded-xl bg-surface p-3 text-xs">
-          <div><p className="font-semibold">{name}</p><p className="text-muted">admin@reuseai.bg</p></div>
+          <div><p className="font-semibold">{name}</p><p className="break-all text-muted">{email}</p></div>
           <button type="button" onClick={logout} className="flex items-center gap-1.5 font-semibold text-clay"><LogOut size={14} />Изход</button>
         </div>
       </aside>

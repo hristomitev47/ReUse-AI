@@ -6,11 +6,11 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.orm import Session, contains_eager, joinedload, selectinload
 
 from .. import quota
-from ..cache import DASHBOARD, SYSTEM_SETTINGS, cache
+from ..cache import DASHBOARD, PUBLIC_CONFIG, SYSTEM_SETTINGS, cache
 from ..config import get_settings
 from ..db import get_db
 from ..deps import require_admin
@@ -186,7 +186,12 @@ def get_system_settings(db: Session = Depends(get_db)):
 
 @router.put("/settings")
 def put_system_settings(payload: SystemSettingsUpdate, db: Session = Depends(get_db)):
-    for key, value in payload.model_dump(exclude_none=True).items():  # само трите ключа от модела
+    changes = payload.model_dump(exclude_none=True)
+    guidelines = changes.pop("disposal_guidelines", None)
+    if guidelines is not None:  # целият справочник се заменя в една транзакция
+        db.execute(delete(DisposalGuideline))
+        db.add_all(DisposalGuideline(**g) for g in guidelines)
+    for key, value in changes.items():  # само трите ключа от модела
         row = db.get(SystemSetting, key)
         if row:
             row.value = value
@@ -194,7 +199,7 @@ def put_system_settings(payload: SystemSettingsUpdate, db: Session = Depends(get
         else:
             db.add(SystemSetting(key=key, value=value))
     db.commit()
-    cache.invalidate(SYSTEM_SETTINGS)
+    cache.invalidate(SYSTEM_SETTINGS, PUBLIC_CONFIG)
     return get_system_settings(db)
 
 

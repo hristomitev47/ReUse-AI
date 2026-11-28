@@ -12,7 +12,7 @@ from ..config import get_settings
 from ..db import get_db
 from ..deps import get_current_user
 from ..images import InvalidImage, process_image
-from ..models import AiIdea, DisposalGuideline, ScannedItem, User
+from ..models import AiIdea, DisposalGuideline, ScannedItem, SystemSetting, User
 from ..pagination import Page, PageParams, page_dict, page_params
 from ..ratelimit import ip_limit, too_many, user_limit
 from ..schemas import ScanOut
@@ -33,6 +33,14 @@ def _own_scan(db: Session, scan_id: uuid.UUID, user_id: uuid.UUID) -> ScannedIte
 
 
 # Обикновена (не async) функция: AI извикването блокира, затова се изпълнява в нишка и не спира останалите заявки.
+_ELECTRIC_STEP = "Не ремонтирай сам електрически уреди — занеси вещта на електротехник."
+
+
+def _safety_rules(db: Session) -> dict[str, str]:
+    row = db.get(SystemSetting, "safety_rules")
+    return {r["id"]: r["text"] for r in (row.value if row else []) if r.get("enabled") and r.get("id") != "auto_review"}
+
+
 @router.post("/analyze", response_model=ScanOut, dependencies=[
     Depends(ip_limit("scan", "rate_scan_per_min", 60)), Depends(user_limit("scan", "rate_scan_per_min", 60)),
 ])
@@ -80,6 +88,7 @@ def analyze(
         tools, city = list(prof.tools or []), prof.city
         guidance_rows = db.scalars(select(DisposalGuideline).where(DisposalGuideline.city.in_(["*", city]))).all()
         guidance = " | ".join(f"{g.material}: {g.guidance}" for g in guidance_rows)
+        rules = _safety_rules(db)
 
         try:
             usage_id = quota.reserve(db, user_id)  # commit -> връзката към базата се освобождава за времето на AI
@@ -88,7 +97,7 @@ def analyze(
         cache.invalidate(DASHBOARD)
         succeeded = False
         try:
-            result = ai.analyze_image(image, mime, tools, city, guidance)
+            result = ai.analyze_image(image, mime, tools, city, guidance, list(rules.values()))
             succeeded = True
         except ai.AINotConfigured as e:
             raise HTTPException(status_code=503, detail={"ai_configured": False, "warning": "AI зрението не е настроено.", "message": str(e)})
@@ -99,6 +108,12 @@ def analyze(
         finally:
             quota.finish(db, usage_id, succeeded)
             cache.invalidate(DASHBOARD)
+
+        # Налага се и от сървъра, не само чрез подсказката към AI.
+        if "electric_block" in rules and result.category == "electronics":
+            result.repair_steps = [ai.AIStep(text=_ELECTRIC_STEP)]
+            if "Електрическа опасност" not in result.safety_flags:
+                result.safety_flags = ["Електрическа опасност", *result.safety_flags]
 
         s.upload_path.mkdir(parents=True, exist_ok=True)
         saved_file = s.upload_path / f"{uuid.uuid4().hex}.{ext}"

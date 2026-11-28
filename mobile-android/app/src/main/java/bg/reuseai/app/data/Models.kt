@@ -1,5 +1,8 @@
 package bg.reuseai.app.data
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -70,6 +73,7 @@ data class ProfileDto(
     @SerialName("display_name") val displayName: String,
     val city: String = "",
     @SerialName("avatar_url") val avatarUrl: String? = null,
+    val bio: String? = null,
     @SerialName("email_verified") val emailVerified: Boolean = false,
     @SerialName("email_marketing_opt_in") val emailMarketingOptIn: Boolean = false,
     val tools: List<String> = emptyList(),
@@ -95,6 +99,7 @@ data class TokenDto(
 data class ProfileUpdate(
     @SerialName("display_name") val displayName: String? = null,
     val city: String? = null,
+    val bio: String? = null,
     val tools: List<String>? = null,
 )
 
@@ -176,7 +181,7 @@ data class CommentDto(
     @SerialName("created_at") val createdAt: String = "",
 )
 
-val CATEGORY_LABELS = linkedMapOf(
+private val DEFAULT_CATEGORY_LABELS = linkedMapOf(
     "furniture" to "Мебели",
     "electronics" to "Електроника",
     "textile" to "Текстил",
@@ -186,5 +191,29 @@ val CATEGORY_LABELS = linkedMapOf(
     "other" to "Други",
 )
 
-val CITIES = listOf("София", "Пловдив", "Варна", "Бургас", "Стара Загора", "Русе", "Друг")
+private val DEFAULT_CITIES = listOf("София", "Пловдив", "Варна", "Бургас", "Стара Загора", "Русе", "Друг")
+
+@Serializable
+data class CategoryDto(val id: String, val name: String)
+
+@Serializable
+data class ConfigDto(val cities: List<String> = emptyList(), val categories: List<CategoryDto> = emptyList())
+
+/** Градове и имена на категории от админ панела; докато не са прочетени, важат вградените. */
+object AppConfig {
+    var cities by mutableStateOf(DEFAULT_CITIES)
+        private set
+    var categories by mutableStateOf<Map<String, String>>(DEFAULT_CATEGORY_LABELS)
+        private set
+
+    fun apply(config: ConfigDto) {
+        if (config.cities.isNotEmpty()) cities = config.cities
+        // ключовете са фиксирани в базата; админът сменя само имената
+        val names = config.categories.associate { it.id to it.name }
+        categories = DEFAULT_CATEGORY_LABELS.mapValues { (id, fallback) -> names[id] ?: fallback }
+    }
+}
+
+val CATEGORY_LABELS: Map<String, String> get() = AppConfig.categories
+val CITIES: List<String> get() = AppConfig.cities
 val TOOL_OPTIONS = listOf("Чук", "Отвертки", "Бормашина", "Шкурка", "Лепило", "Ножовка", "Ножица за плат", "Шевна машина", "Поялник", "Ролетка")

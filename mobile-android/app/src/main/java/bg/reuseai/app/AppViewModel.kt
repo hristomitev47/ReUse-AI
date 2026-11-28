@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import bg.reuseai.app.data.ApiException
+import bg.reuseai.app.data.AppConfig
 import bg.reuseai.app.data.AuthStepDto
 import bg.reuseai.app.data.DeleteAccountRequest
 import bg.reuseai.app.data.OptInRequest
@@ -121,8 +122,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var profileBusy by mutableStateOf(false); private set
     var profileMessage by mutableStateOf<String?>(null)
 
+    var hubQuery by mutableStateOf(""); private set
+
     init {
         restoreSession()
+        loadConfig()
+    }
+
+    fun loadConfig() {
+        viewModelScope.launch { call { Net.api.config() }.onSuccess { AppConfig.apply(it) } }
+    }
+
+    fun searchHub(query: String) {
+        hubQuery = query.take(60)
+        expandedPostId = null
+        posts = emptyList(); hubHasNext = false
+        loadHub()
     }
 
     fun restoreSession() {
@@ -289,6 +304,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             expandedPostId = null; comments = emptyList(); likingIds = emptySet()
             settings = SettingsDto(); settingsLoaded = false; settingsError = null
             profileMessage = null
+            hubQuery = ""; hubCategory = null
             accountMessage = null; deleteError = null; deleteCodeSent = false
             pendingCode = null; authError = null; authNotice = null
             authScreen = AuthScreen.Login
@@ -344,7 +360,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         hubLoading = true
         hubJob = viewModelScope.launch {
             hubError = null
-            call { Net.api.posts(hubCategory, null, page, PAGE_SIZE) }.onSuccess { result ->
+            call { Net.api.posts(hubCategory, hubQuery.trim().ifEmpty { null }, page, PAGE_SIZE) }.onSuccess { result ->
                 posts = appendPage(if (page == 1) emptyList() else posts, result.items) { it.id }
                 hubPage = result.page
                 hubHasNext = result.hasNext

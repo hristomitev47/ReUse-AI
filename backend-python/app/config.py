@@ -28,8 +28,8 @@ class Settings(BaseSettings):
     # IP адреси/мрежи на reverse proxy, чийто X-Forwarded-For се приема. Празно = не се вярва на никого.
     trusted_proxies: str = ""
 
-    ai_provider: str = "anthropic"
-    ai_model: str = "claude-sonnet-5-5"
+    ai_provider: str = "gemini"
+    ai_model: str = "gemini-3.8-flash"
     anthropic_api_key: str = ""
     openai_api_key: str = ""
     gemini_api_key: str = ""

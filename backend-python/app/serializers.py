@@ -18,7 +18,7 @@ def profile_out(db: Session, user: User) -> ProfileOut:
     ).one()
     return ProfileOut(
         user_id=user.id, email=user.email, role=user.role, is_verified=user.is_verified,
-        display_name=p.display_name, city=p.city, avatar_url=p.avatar_url,
+        display_name=p.display_name, city=p.city, avatar_url=p.avatar_url, bio=p.bio,
         email_verified=user.email_verified, email_marketing_opt_in=user.email_marketing_opt_in,
         tools=list(p.tools or []), skills=list(p.skills or []), eco_level=p.eco_level, eco_points=p.eco_points,
         kg_saved=float(p.kg_saved), co2_saved_kg=float(p.co2_saved_kg), eur_saved=float(p.eur_saved),

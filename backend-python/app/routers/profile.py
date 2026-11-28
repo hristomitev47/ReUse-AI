@@ -27,7 +27,7 @@ def get_profile(user: User = Depends(get_current_user), db: Session = Depends(ge
 @router.put("/profile", response_model=ProfileOut)
 def update_profile(body: ProfileUpdate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     for field, value in body.model_dump(exclude_unset=True).items():
-        if value is not None:  # null означава "без промяна"
+        if value is not None:  # null означава "без промяна"; "" изчиства bio
             setattr(user.profile, field, value)  # само whitelist от ProfileUpdate; eco_level и пр. не са редактируеми тук
     user.profile.updated_at = datetime.now(timezone.utc)
     db.commit()

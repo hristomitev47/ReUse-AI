@@ -11,6 +11,9 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Annotated, Literal
 
 import httpx
+from google import genai
+from google.genai import errors as genai_errors
+from google.genai import types as genai_types
 from pydantic import BaseModel, BeforeValidator, Field
 
 from .config import get_settings
@@ -108,10 +111,33 @@ def _extract_json(text: str) -> dict:
         raise AIFailure("AI върна невалиден JSON.") from e
 
 
+def _call_gemini(prompt: str, image: bytes, mime: str) -> str:
+    """Официалният google-genai SDK. Един опит: повторенията биха се таксували извън нашите тавани."""
+    s = get_settings()
+    client = genai.Client(api_key=s.ai_key, http_options=genai_types.HttpOptions(
+        timeout=int(s.ai_timeout_seconds * 1000), retry_options=genai_types.HttpRetryOptions(attempts=1)))
+    try:
+        response = client.models.generate_content(
+            model=s.ai_model,
+            contents=[genai_types.Part.from_bytes(data=image, mime_type=mime), prompt],
+            config=genai_types.GenerateContentConfig(response_mime_type="application/json"),
+        )
+    except (genai_errors.APIError, genai_errors.UnknownApiResponseError) as e:
+        log.warning("Gemini върна грешка: status=%s", getattr(e, "code", None))
+        raise AIFailure("AI услугата не върна валиден отговор.") from e
+    finally:
+        client.close()
+    if not response.text:
+        raise AIFailure("AI не върна текст.")
+    return response.text
+
+
 def _call(prompt: str, image: bytes, mime: str) -> str:
     s = get_settings()
-    b64 = base64.b64encode(image).decode()
     provider = s.ai_provider.lower()
+    if provider == "gemini":
+        return _call_gemini(prompt, image, mime)
+    b64 = base64.b64encode(image).decode()
     timeout = httpx.Timeout(s.ai_timeout_seconds, connect=min(5.0, s.ai_timeout_seconds))
     with httpx.Client(timeout=timeout) as client:
         if provider == "anthropic":
@@ -144,25 +170,18 @@ def _call(prompt: str, image: bytes, mime: str) -> str:
             )
             r.raise_for_status()
             return r.json()["choices"][0]["message"]["content"]
-        if provider == "gemini":
-            r = client.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{s.ai_model}:generateContent",
-                headers={"x-goog-api-key": s.ai_key},
-                json={
-                    "contents": [{"parts": [{"text": prompt}, {"inline_data": {"mime_type": mime, "data": b64}}]}],
-                    "generationConfig": {"responseMimeType": "application/json"},
-                },
-            )
-            r.raise_for_status()
-            return r.json()["candidates"][0]["content"]["parts"][0]["text"]
     raise AINotConfigured(f"Непознат AI_PROVIDER: {provider}")
 
 
-def analyze_image(image: bytes, mime: str, tools: list[str], city: str, guidance: str) -> AIResult:
+def analyze_image(image: bytes, mime: str, tools: list[str], city: str, guidance: str,
+                  rules: list[str] | None = None) -> AIResult:
     s = get_settings()
     if not s.ai_key:
         raise AINotConfigured("Няма зададен API ключ за AI зрение в backend-python/.env.")
-    future = _POOL.submit(_call, build_prompt(tools, city, guidance), image, mime)
+    prompt = build_prompt(tools, city, guidance)
+    if rules:  # включените в админ панела правила за безопасност
+        prompt += "\nЗадължителни правила за безопасност: " + "; ".join(rules)
+    future = _POOL.submit(_call, prompt, image, mime)
     try:
         # Общ краен срок: httpx таймаутите са на отделна операция и не стигат при "капещ" отговор.
         raw = future.result(timeout=s.ai_timeout_seconds)

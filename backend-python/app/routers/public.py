@@ -6,10 +6,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import email_service
-from ..cache import DASHBOARD, PUBLIC_STATS, cache
+from ..cache import DASHBOARD, PUBLIC_CONFIG, PUBLIC_STATS, cache
 from ..config import get_settings
 from ..db import get_db
-from ..models import AdminApplication, HubPost, Profile, ScannedItem, User
+from ..models import AdminApplication, HubPost, Profile, ScannedItem, SystemSetting, User
 from ..ratelimit import ip_limit, limiter, too_many
 from ..schemas import AdminRequestIn, EmailOnlyIn
 
@@ -31,6 +31,17 @@ def _stats(db: Session) -> dict:
 def stats(db: Session = Depends(get_db)):
     """Само суми за цялата платформа — без имена, имейли, градове или идентификатори."""
     return cache.get_or_set(PUBLIC_STATS, 60, lambda: _stats(db))
+
+
+def _config(db: Session) -> dict:
+    values = {r.key: r.value for r in db.scalars(select(SystemSetting))}
+    return {"cities": values.get("cities", []), "categories": values.get("item_categories", [])}
+
+
+@router.get("/config", dependencies=[Depends(ip_limit("public", "rate_public_per_min", 60))])
+def config(db: Session = Depends(get_db)):
+    """Градове и имена на категории от админ панела (нужни и преди вход, при регистрация)."""
+    return cache.get_or_set(PUBLIC_CONFIG, get_settings().cache_ttl_seconds, lambda: _config(db))
 
 
 @router.post("/admin-request", status_code=201,

@@ -1,5 +1,6 @@
 {
-  "name": "reuse-ai",
+  "name": "reuse-ai-phase1-mockup",
+  "description": "OLD Phase-1 static wireframe - not the product. See src/README.md",
   "private": true,
   "version": "0.0.0",
   "type": "module",

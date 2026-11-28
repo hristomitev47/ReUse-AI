@@ -1,0 +1,5 @@
+node_modules/
+dist/
+# Build output of build-apk.bat
+public/downloads/*
+!public/downloads/.gitkeep

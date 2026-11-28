@@ -112,6 +112,7 @@ fun SettingsScreen(
 
         ReCard {
             SectionTitle("Известия")
+            Text("Изборът се записва; самите известия в приложението още не са направени.", fontSize = 12.sp, color = TextMuted)
             SwitchRow("Активност в Хъба", "Харесвания и коментари под твоите идеи", settings.notifyHubActivity) { onSettings(settings.copy(notifyHubActivity = it)) }
             SwitchRow("Нови идеи от AI", "Предложения според инструментите ти", settings.notifyNewIdeas) { onSettings(settings.copy(notifyNewIdeas = it)) }
         }

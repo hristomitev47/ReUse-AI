@@ -38,3 +38,4 @@ cache = TTLCache()
 DASHBOARD = "admin:dashboard"
 SYSTEM_SETTINGS = "admin:settings"
 PUBLIC_STATS = "public:stats"
+PUBLIC_CONFIG = "public:config"
