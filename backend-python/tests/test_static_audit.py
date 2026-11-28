@@ -7,7 +7,7 @@ import pytest
 
 from conftest import BACKEND, ROOT
 
-PY_FILES = sorted([*BACKEND.glob("app/**/*.py"), *ROOT.glob("tools/*.py")])
+PY_FILES = sorted([*BACKEND.glob("app/**/*.py"), *ROOT.glob("scripts/*.py")])
 TS_FILES = sorted([*ROOT.glob("admin-electron/src/**/*.ts*"), *ROOT.glob("admin-electron/electron/*.ts"),
                    *ROOT.glob("website/src/lib/*.ts"), *ROOT.glob("website/src/site/*.tsx"),
                    *ROOT.glob("website/src/pages/*.tsx"), *ROOT.glob("website/src/main.tsx")])
@@ -114,7 +114,8 @@ def test_android_release_build_is_https_only():
     assert 'android:usesCleartextTraffic="false"' in manifest and "networkSecurityConfig" not in manifest
     assert 'android:allowBackup="false"' in manifest
     release = gradle.split("release {", 1)[1].split("compileOptions", 1)[0]
-    assert "https://" in release and "http://" not in release
+    assert "$cloudUrl" in release and "http://" not in release
+    assert 'require(cloudUrl.startsWith("https://")' in gradle
 
 
 def test_every_regex_in_the_backend_is_safe_against_redos():

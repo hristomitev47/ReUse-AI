@@ -32,7 +32,7 @@ def decode_key(value: str, name: str) -> bytes:
     except (binascii.Error, ValueError):
         key = b""
     if len(key) != 32 or len(set(key)) < 8:
-        raise CryptoError(f"{name} липсва или е слаб. Пусни: python tools/make_env.py (добавя случайни ключове в .env).")
+        raise CryptoError(f"{name} липсва или е слаб. Пусни: python scripts/make_env.py (добавя случайни ключове в .env).")
     return key
 
 

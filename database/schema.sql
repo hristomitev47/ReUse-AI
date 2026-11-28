@@ -300,3 +300,14 @@ ALTER TABLE scanned_items      ADD COLUMN IF NOT EXISTS photo_file           TEX
 ALTER TABLE scanned_items      ADD COLUMN IF NOT EXISTS public_photo_url     TEXT;  -- само докато е в одобрена публикация
 CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email_blind_index  ON users (email_blind_index);
 CREATE INDEX IF NOT EXISTS idx_admin_applications_email_index ON admin_applications (email_blind_index);
+
+-- Снимки в базата (STORAGE_MODE=db): оцеляват при рестарт на облачен сървър с временен диск.
+CREATE TABLE IF NOT EXISTS media_blobs (
+    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    is_public     BOOLEAN NOT NULL DEFAULT FALSE,
+    content_type  VARCHAR(40) NOT NULL,
+    data          BYTEA NOT NULL,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_media_blobs_user ON media_blobs (user_id);

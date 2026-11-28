@@ -5,6 +5,7 @@ from pathlib import Path
 import psycopg
 from sqlalchemy.exc import OperationalError
 
+from .bootstrap import ensure_admin
 from .config import BASE_DIR, get_settings
 from .db import engine
 from .migrate_encryption import add_seed_staging_columns, migrate
@@ -32,6 +33,11 @@ def _is_empty() -> bool:
         return not con.exec_driver_sql("SELECT EXISTS (SELECT 1 FROM users)").scalar_one()
 
 
+def _no_settings() -> bool:
+    with engine.connect() as con:
+        return not con.exec_driver_sql("SELECT EXISTS (SELECT 1 FROM system_settings)").scalar_one()
+
+
 def init_db(seed: bool | None = None) -> None:
     if seed is None:  # демо акаунтите са с общи пароли — никога в production
         seed = get_settings().app_env != "production"
@@ -41,12 +47,15 @@ def init_db(seed: bool | None = None) -> None:
         if seed and _is_empty():
             add_seed_staging_columns()
             _run_script(DB_DIR / "seed.sql")
+        if _no_settings():  # справочни данни: във всяка среда, само веднъж
+            _run_script(DB_DIR / "reference.sql")
         migrate()  # криптира демо/заварени редове и маха колоните в чист вид
     except (OperationalError, psycopg.OperationalError) as e:
         raise RuntimeError(
             "Няма връзка с PostgreSQL. Провери DATABASE_URL в backend-python/.env и дали базата работи "
             "(docker compose up -d или локален PostgreSQL)."
         ) from e
+    ensure_admin()
     log.info("Базата е готова (схема + начални данни).")
 
 

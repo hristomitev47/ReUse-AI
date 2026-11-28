@@ -5,7 +5,7 @@ rem  /api requests are forwarded to the backend on port 8000 (start-backend.bat)
 rem ============================================================
 setlocal
 title ReUse AI - Website
-cd /d "%~dp0website"
+cd /d "%~dp0..\website"
 where node >nul 2>nul
 if errorlevel 1 (
   echo [ERROR] Node.js was not found. Install Node 20+ from nodejs.org

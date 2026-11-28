@@ -8,7 +8,7 @@ import { Mascot } from '../ui'
 const field = 'w-full rounded-xl border border-line bg-canvas px-3 py-2.5 text-sm outline-none focus:border-sage'
 
 export default function Login({ onLoggedIn }: { onLoggedIn: (name: string) => void }) {
-  const [email, setEmail] = useState('admin@reuseai.bg')
+  const [email, setEmail] = useState('reuseai.project@gmail.com')
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
   const [step, setStep] = useState<'password' | 'code'>('password')
@@ -67,8 +67,8 @@ export default function Login({ onLoggedIn }: { onLoggedIn: (name: string) => vo
             <p className="flex items-start gap-2 rounded-xl bg-sage-soft p-3 text-xs text-ink">
               <MailCheck size={16} className="mt-0.5 shrink-0 text-sage" />
               <span>
-                Изпратихме 6-цифрен код от reuseai.project@gmail.com до <b>{email}</b>. При локално тестване (и за демо адреса
-                admin@reuseai.bg) кодът се изписва в прозореца на бекенда.
+                Изпратихме 6-цифрен код от reuseai.project@gmail.com до <b>{email}</b>. При локално тестване, ако имейлът не тръгне,
+                кодът се изписва в прозореца на бекенда.
               </span>
             </p>
             <label className="block">

@@ -27,4 +27,4 @@ def delete_account(db: Session, user: User) -> None:
         ).execution_options(synchronize_session=False))
     db.commit()
     for photo_file, public_url in files:  # след commit: при отказана транзакция файловете остават
-        photos.delete_files(photo_file, public_url)
+        photos.delete_files(db, photo_file, public_url)  # редовете в media_blobs вече паднаха каскадно

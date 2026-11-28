@@ -2,7 +2,7 @@ import { requestErrorText } from './logic'
 
 // Празно = същият адрес (dev: Vite препраща /api; production: reverse proxy).
 const BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? ''
-const TIMEOUT_MS = 15_000
+const TIMEOUT_MS = 60_000 // студен старт на безплатния сървър
 
 export class RequestError extends Error {}
 

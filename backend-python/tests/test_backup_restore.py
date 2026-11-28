@@ -18,7 +18,7 @@ from conftest import LIVE_DATABASE_URL, ROOT, create_database, drop_database, se
 from sqlalchemy.engine import make_url
 
 SCHEMA = (ROOT / "database" / "schema.sql").read_text(encoding="utf-8")
-SEED = (ROOT / "database" / "seed.sql").read_text(encoding="utf-8")
+SEED = "".join((ROOT / "database" / n).read_text(encoding="utf-8") for n in ("seed.sql", "reference.sql"))
 PROFILE_SQL = "SELECT u.*, p.* FROM users u LEFT JOIN profiles p ON p.user_id = u.id ORDER BY u.id"
 
 
@@ -116,7 +116,7 @@ def test_live_database_backup_restores_identically(temp_db, tmp_path):
 def bat(name: str, url: str, *args: str) -> subprocess.CompletedProcess:
     env = dict(os.environ, DATABASE_URL=url, NOPAUSE="1")
     # както в документацията: от папката на проекта, с относителни пътища
-    return subprocess.run(["cmd", "/c", f".\\{name}", *args], cwd=ROOT, env=env, capture_output=True, timeout=120,
+    return subprocess.run(["cmd", "/c", f".\\scripts\\{name}", *args], cwd=ROOT, env=env, capture_output=True, timeout=120,
                           stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace")
 
 

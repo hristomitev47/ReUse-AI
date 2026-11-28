@@ -58,7 +58,7 @@ data class AccountActions(
     val onDismissDelete: () -> Unit,
 )
 
-/** Долен лист с една политика; текстът е от shared/policies.json. */
+/** Долен лист с една политика; текстът е от website/src/content/policies.json. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PolicySheet(documentId: String, onDismiss: () -> Unit) {

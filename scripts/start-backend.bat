@@ -12,11 +12,11 @@ rem ============================================================
 setlocal
 set PYTHONIOENCODING=utf-8
 title ReUse AI - Backend
-cd /d "%~dp0"
-set "ROOT=%~dp0"
-set "BACK=%~dp0backend-python"
-set "PGBIN=%~dp0.tools\pgsql\bin"
-set "PGDATA=%~dp0.tools\pgdata"
+cd /d "%~dp0..\"
+set "ROOT=%~dp0..\"
+set "BACK=%~dp0..\backend-python"
+set "PGBIN=%~dp0..\.tools\pgsql\bin"
+set "PGDATA=%~dp0..\.tools\pgdata"
 
 rem ---------- Python ----------
 where python >nul 2>nul
@@ -50,7 +50,7 @@ if errorlevel 1 (
 
 rem ---------- .env ----------
 rem Creates .env on the first run and adds any missing secrets/encryption keys (existing values are kept).
-"%PY%" "%ROOT%tools\make_env.py"
+"%PY%" "%ROOT%scripts\make_env.py"
 if errorlevel 1 (
   echo [ERROR] Could not create or update .env
   pause

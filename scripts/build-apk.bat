@@ -3,16 +3,16 @@ rem ============================================================
 rem  ReUse AI - builds the Android APK and puts it where the website serves it:
 rem     website\public\downloads\ReUseAI.apk  (+ apk-info.json)
 rem
-rem    build-apk.bat                                 -> talks to http://10.0.2.2:8000/ (Android EMULATOR only)
-rem    build-apk.bat https://api.your-domain.com/    -> talks to your deployed HTTPS API (needed for real phones)
+rem    build-apk.bat                                 -> talks to REUSE_CLOUD_API_URL (gradle.properties)
+rem    build-apk.bat http://10.0.2.2:8000/           -> local backend, Android emulator only
 rem
 rem  The APK is a DEBUG build signed with the local development key: fine for testing, not for a store.
 rem ============================================================
 setlocal
-cd /d "%~dp0"
+cd /d "%~dp0..\"
 set "API_URL=%~1"
-set "OUT=%~dp0mobile-android\app\build\outputs\apk\debug\app-debug.apk"
-set "DEST_DIR=%~dp0website\public\downloads"
+set "OUT=%~dp0..\mobile-android\app\build\outputs\apk\debug\app-debug.apk"
+set "DEST_DIR=%~dp0..\website\public\downloads"
 set "DEST=%DEST_DIR%\ReUseAI.apk"
 
 if defined API_URL (
@@ -40,7 +40,7 @@ if not exist "mobile-android\gradlew.bat" (
 echo [*] Compiling the APK ^(the first time can take several minutes^)...
 pushd mobile-android
 if defined API_URL (
-  call .\gradlew.bat assembleDebug --console=plain "-PapiBaseUrl=%API_URL%"
+  call .\gradlew.bat assembleDebug --console=plain "-PREUSE_DEBUG_API_URL=%API_URL%"
 ) else (
   call .\gradlew.bat assembleDebug --console=plain
 )
@@ -63,7 +63,7 @@ if errorlevel 1 (
   echo [ERROR] Could not copy the APK to "%DEST%".
   goto :fail
 )
-if not defined API_URL set "API_URL=http://10.0.2.2:8000/"
+if not defined API_URL for /f "tokens=1,* delims==" %%a in ('findstr /b "REUSE_CLOUD_API_URL=" "mobile-android\gradle.properties"') do set "API_URL=%%b"
 powershell -NoProfile -Command "$f=Get-Item -LiteralPath $env:DEST; [ordered]@{builtAt=(Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); sizeBytes=$f.Length; sha256=(Get-FileHash -LiteralPath $env:DEST -Algorithm SHA256).Hash.ToLower(); apiUrl=$env:API_URL} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:DEST_DIR 'apk-info.json') -Encoding ascii"
 
 echo.

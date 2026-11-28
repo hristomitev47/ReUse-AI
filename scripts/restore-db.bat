@@ -8,10 +8,10 @@ rem  The current data is saved to backups\pre_restore_*.sql first.
 rem  Only restore files you created yourself (the SQL is executed as is).
 rem ============================================================
 setlocal
-cd /d "%~dp0"
-set "PY=%~dp0backend-python\.venv\Scripts\python.exe"
+cd /d "%~dp0..\"
+set "PY=%~dp0..\backend-python\.venv\Scripts\python.exe"
 if not exist "%PY%" set "PY=python"
-"%PY%" "%~dp0tools\db_backup.py" restore %*
+"%PY%" "%~dp0..\scripts\db_backup.py" restore %*
 set "RC=%errorlevel%"
 if not defined NOPAUSE pause
 exit /b %RC%

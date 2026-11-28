@@ -18,20 +18,20 @@ android {
     }
 
     // Същите текстове на политиките като в уебсайта.
-    sourceSets["main"].assets.srcDir("../../shared")
+    sourceSets["main"].assets.srcDir("../../website/src/content")
 
-    // -PapiBaseUrl=https://api.example.com/  сменя адреса на API-то (виж build-apk.bat).
-    val apiBaseUrl = providers.gradleProperty("apiBaseUrl").orNull
+    // Cloud API (gradle.properties). debug може да се насочи другаде с REUSE_DEBUG_API_URL, напр. http://10.0.2.2:8000/
+    fun apiUrl(name: String): String? = providers.gradleProperty(name).orNull?.trim()?.takeIf { it.isNotEmpty() }
+    val cloudUrl = apiUrl("REUSE_CLOUD_API_URL") ?: "https://reuse-ai-api.onrender.com/"
+    require(cloudUrl.startsWith("https://") && cloudUrl.endsWith("/")) { "REUSE_CLOUD_API_URL must be https://.../" }
 
     buildTypes {
         debug {
-            // 10.0.2.2 = компютърът-домакин, видян от Android емулатора
-            buildConfigField("String", "BASE_URL", "\"${apiBaseUrl ?: "http://10.0.2.2:8000/"}\"")
+            buildConfigField("String", "API_BASE_URL", "\"${apiUrl("REUSE_DEBUG_API_URL") ?: cloudUrl}\"")
         }
         release {
             isMinifyEnabled = false
-            // Смени с реалния HTTPS адрес на API-то преди публикуване
-            buildConfigField("String", "BASE_URL", "\"${apiBaseUrl ?: "https://api.reuse-ai.example/"}\"")
+            buildConfigField("String", "API_BASE_URL", "\"$cloudUrl\"")
         }
     }
     compileOptions {

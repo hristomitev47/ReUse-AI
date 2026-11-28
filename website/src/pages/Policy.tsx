@@ -1,7 +1,7 @@
 import { Mail } from 'lucide-react'
 import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import policies from '../../../shared/policies.json'
+import policies from '../content/policies.json'
 import { POLICY_ROUTES } from '../site/Layout'
 
 export default function Policy({ id }: { id: string }) {

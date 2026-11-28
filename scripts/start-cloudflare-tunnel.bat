@@ -16,7 +16,7 @@ rem  TURNSTILE_SECRET_KEY, SMTP_PASSWORD, a strong database password, PUBLIC_API
 rem ============================================================
 setlocal
 title ReUse AI - Cloudflare Tunnel
-cd /d "%~dp0"
+cd /d "%~dp0..\"
 where cloudflared >nul 2>nul
 if errorlevel 1 (
   echo [ERROR] cloudflared is not installed. Run:  winget install --id Cloudflare.cloudflared

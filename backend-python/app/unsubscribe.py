@@ -32,4 +32,6 @@ def read_token(token: str) -> uuid.UUID | None:
 
 
 def link(user_id: uuid.UUID) -> str:
-    return f"{get_settings().public_api_url.rstrip('/')}/api/auth/unsubscribe?token={make_token(user_id)}"
+    s = get_settings()
+    base = s.render_external_url if s.render_external_url else s.public_api_url
+    return f"{base.rstrip('/')}/api/auth/unsubscribe?token={make_token(user_id)}"

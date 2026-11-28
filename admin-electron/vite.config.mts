@@ -31,6 +31,6 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', 'VITE_')
   return {
     base: './', // нужно за file:// в Electron
-    plugins: [react(), tailwindcss(), contentSecurityPolicy(env.VITE_API_URL ?? 'http://127.0.0.1:8000')],
+    plugins: [react(), tailwindcss(), contentSecurityPolicy(env.VITE_API_BASE_URL ?? 'http://127.0.0.1:8000')],
   }
 })

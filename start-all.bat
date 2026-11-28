@@ -5,7 +5,7 @@ rem ============================================================
 setlocal
 cd /d "%~dp0"
 echo [*] Starting backend...
-start "ReUse AI - Backend" cmd /k ""%~dp0start-backend.bat""
+start "ReUse AI - Backend" cmd /k ""%~dp0scripts\start-backend.bat""
 echo [*] Waiting for the API on port 8000 ^(up to ~3 minutes on first run^)...
 set "UP="
 for /l %%i in (1,1,60) do (
@@ -16,8 +16,8 @@ for /l %%i in (1,1,60) do (
 )
 if not defined UP echo [WARNING] The API did not answer in time - check the Backend window. Continuing anyway.
 echo [*] Starting admin panel...
-start "ReUse AI - Admin" cmd /k ""%~dp0start-admin.bat""
+start "ReUse AI - Admin" cmd /k ""%~dp0scripts\start-admin.bat""
 echo [*] Starting Android emulator...
-start "ReUse AI - Emulator" cmd /k ""%~dp0start-emulator.bat""
+start "ReUse AI - Emulator" cmd /k ""%~dp0scripts\start-emulator.bat""
 echo Done. Each window runs independently. Use stop-all.bat to shut everything down.
 timeout /t 5 >nul

@@ -43,7 +43,7 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), tailwindcss(), contentSecurityPolicy(env.VITE_API_BASE_URL ?? '')],
     build: { assetsInlineLimit: 0 }, // вграждане като data: се блокира от CSP (font-src 'self')
     resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
-    server: { port: 5174, strictPort: true, proxy, fs: { allow: ['..'] } }, // '..' заради ../shared/policies.json
+    server: { port: 5174, strictPort: true, proxy },
     preview: { port: 4174, strictPort: true, proxy },
   }
 })

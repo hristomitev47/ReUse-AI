@@ -26,10 +26,10 @@ class NetworkAndImageTest {
     @Test
     fun timeoutsAreExplicitAndBounded() {
         val client: OkHttpClient = Net.client
-        assertEquals(10_000, client.connectTimeoutMillis)
-        assertEquals(40_000, client.readTimeoutMillis)
-        assertEquals(30_000, client.writeTimeoutMillis)
-        assertEquals(60_000, client.callTimeoutMillis)
+        assertEquals(60_000, client.connectTimeoutMillis)
+        assertEquals(60_000, client.readTimeoutMillis)
+        assertEquals(60_000, client.writeTimeoutMillis)
+        assertEquals(150_000, client.callTimeoutMillis)
     }
 
     @Test
@@ -95,7 +95,7 @@ class NetworkAndImageTest {
 
     @Test
     fun sharedPoliciesAreCompleteAndNameTheSupportAddress() {
-        val policies = Policies.parse(java.io.File("../../shared/policies.json").readText())
+        val policies = Policies.parse(java.io.File("../../website/src/content/policies.json").readText())
         assertEquals(SUPPORT_EMAIL, policies.contact)
         for (id in listOf("privacy", "terms", "refund", "cookies", "delete_data")) {
             val document = policies.document(id)

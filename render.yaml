@@ -1,0 +1,24 @@
+# Render Blueprint: New > Blueprint > this repository. Values marked sync:false are typed in the dashboard.
+services:
+  - type: web
+    name: reuse-ai-api
+    runtime: docker
+    plan: free   # NOTE: free blocks SMTP - set BREVO_API_KEY, or use a paid plan for Gmail SMTP
+    dockerfilePath: ./backend-python/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - { key: APP_ENV, value: production }
+      - { key: STORAGE_MODE, value: db }
+      - { key: TRUSTED_PROXIES, value: "10.0.0.0/8" }
+      - { key: TRUST_CLOUDFLARE_HEADERS, value: "true" }
+      - { key: DATABASE_URL, sync: false }          # Neon: postgresql://...?sslmode=require
+      - { key: JWT_SECRET, generateValue: true }
+      - { key: DATA_ENCRYPTION_KEY, sync: false }   # 32 random bytes, base64 (python scripts/make_env.py)
+      - { key: BLIND_INDEX_KEY, sync: false }
+      - { key: ADMIN_BOOTSTRAP_PASSWORD, sync: false }
+      - { key: SMTP_PASSWORD, sync: false }
+      - { key: BREVO_API_KEY, sync: false }
+      - { key: GEMINI_API_KEY, sync: false }
+      - { key: TURNSTILE_SECRET_KEY, sync: false }
+      - { key: CORS_ORIGINS, sync: false }          # the website address, e.g. https://reuse-ai-website.<name>.workers.dev

@@ -115,11 +115,11 @@ def analyze(
             if "Електрическа опасност" not in result.safety_flags:
                 result.safety_flags = ["Електрическа опасност", *result.safety_flags]
 
-        saved_file = photos.store_private(image, ext)  # криптирано на диска
+        saved_file = photos.store_private(db, image, ext, user_id)  # криптирано (диск или SQL)
 
         item_id = uuid.uuid4()
         item = ScannedItem(
-            id=item_id, user_id=user_id, photo_url=f"/api/scans/{item_id}/photo", photo_file=saved_file, title=result.title,
+            id=item_id, user_id=user_id, photo_url=f"/api/scans/{item_id}/image", photo_file=saved_file, title=result.title,
             category=result.category, materials=result.materials, repairability=result.repairability,
             safety_flags=result.safety_flags, disposal_tip=result.disposal_tip or None,
             ai_summary=result.summary or None, ai_model=f"{s.ai_provider}:{s.ai_model}"[:80],
@@ -141,8 +141,9 @@ def analyze(
         idempotency.complete(db, claim, item.id)
         db.commit()
     except BaseException:
-        if saved_file is not None:
-            photos.delete_files(saved_file, None)
+        db.rollback()
+        if saved_file is not None and not saved_file.startswith("db:"):  # редът в media_blobs пада с rollback
+            photos.delete_files(db, saved_file, None)
         idempotency.release(db, claim)  # за да може да се опита пак
         raise
     cache.invalidate(DASHBOARD)
@@ -150,14 +151,15 @@ def analyze(
     return item
 
 
-@router.get("/{scan_id}/photo")
+@router.get("/{scan_id}/image")
+@router.get("/{scan_id}/photo", include_in_schema=False)  # адреси отпреди преименуването
 def scan_photo(scan_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Декриптира в паметта. Само собственикът или администратор; за всички други снимката „не съществува“."""
     item = db.get(ScannedItem, scan_id)
     if item is None or item.photo_file is None or (item.user_id != user.id and user.role != "admin"):
         raise HTTPException(status_code=404, detail="Снимката не е намерена.")
     try:
-        data, mime = photos.read_private(item.photo_file)
+        data, mime = photos.read_private(db, item.photo_file)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="Снимката не е намерена.")
     except crypto.CryptoError:

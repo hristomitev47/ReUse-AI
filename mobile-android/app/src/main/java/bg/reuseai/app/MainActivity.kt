@@ -76,6 +76,7 @@ private fun Root(vm: AppViewModel) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Mascot(120.dp)
                 CircularProgressIndicator(color = ForestSage)
+                Text("Свързване със сървъра…", color = TextMuted)
             }
         }
         profile == null && vm.bootError != null -> AuthScaffold {

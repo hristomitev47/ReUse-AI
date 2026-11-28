@@ -96,7 +96,7 @@ fun RegisterScreen(busy: Boolean, error: String?, onRegister: (String, String, S
             Text("Създай профил", style = MaterialTheme.typography.headlineMedium, color = TextPrimary, modifier = Modifier.padding(start = 8.dp))
         }
         if (error != null) ErrorBox(error)
-        if (busy) LoadingState("Създавам профила ти…")
+        if (busy) LoadingState("Свързване със сървъра… Създавам профила ти.")
         ReField(name, { name = it.take(52) }, "Име")
         ReField(email, { email = it.take(254) }, "Имейл", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email))
         ReField(password, { password = it.take(72) }, "Парола (поне 8 знака, буква и цифра)", password = true, keyboard = KeyboardOptions(keyboardType = KeyboardType.Password))

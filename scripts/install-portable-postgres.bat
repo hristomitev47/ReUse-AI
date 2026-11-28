@@ -5,8 +5,8 @@ rem  into .tools\pgsql and initialises a cluster in .tools\pgdata.
 rem  No admin rights, nothing is installed system-wide. Run once, then start-backend.bat.
 rem ============================================================
 setlocal
-cd /d "%~dp0"
-set "TOOLS=%~dp0.tools"
+cd /d "%~dp0..\"
+set "TOOLS=%~dp0..\.tools"
 if exist "%TOOLS%\pgsql\bin\initdb.exe" goto :init
 if not exist "%TOOLS%" mkdir "%TOOLS%"
 echo [*] Downloading PostgreSQL 16 binaries ^(~340 MB^)...

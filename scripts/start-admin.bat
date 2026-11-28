@@ -4,7 +4,7 @@ rem  ReUse AI - starts the Electron admin panel (backend must be running on port
 rem ============================================================
 setlocal
 title ReUse AI - Admin Panel
-cd /d "%~dp0admin-electron"
+cd /d "%~dp0..\admin-electron"
 where node >nul 2>nul
 if errorlevel 1 (
   echo [ERROR] Node.js was not found. Install Node 20+ from nodejs.org

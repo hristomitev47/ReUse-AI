@@ -82,7 +82,7 @@ def test_sql_never_holds_plaintext_pii_but_lookup_works(client, make_user, outbo
             for row in con.execute(text(f"SELECT t::text FROM {table} t")))
         columns = set(con.execute(text("SELECT table_name || '.' || column_name FROM information_schema.columns "
                                        "WHERE table_schema='public'")).scalars())
-    for secret in (user.email, applicant, "admin@reuseai.bg", "milena.dimitrova@example.bg",
+    for secret in (user.email, applicant, "reuseai.project@gmail.com", "milena.dimitrova@example.bg",
                    "УникалнаБиография", "УникалнаПричинаЗаМен", "УникаленОпит"):
         assert secret not in everything, secret
     assert not columns & {"users.email", "profiles.bio", "admin_applications.email", "admin_applications.reason",
@@ -133,7 +133,7 @@ def test_private_photo_is_encrypted_on_disk_and_served_only_to_owner_or_admin(cl
     raw = path.read_bytes()
     assert path.parent.name == "private" and raw.startswith(b"RAIF1") and b"JFIF" not in raw
     url = result["photo_url"]
-    assert url == f"/api/scans/{result['id']}/photo"
+    assert url == f"/api/scans/{result['id']}/image"
     for who in (owner, admin):
         r = client.get(url, headers=who.headers)
         assert r.status_code == 200 and r.content.startswith(b"\xff\xd8\xff") and r.headers["Content-Type"] == "image/jpeg"

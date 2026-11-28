@@ -26,6 +26,7 @@ ADMIN_ROUTES = [
     ("DELETE", f"/api/admin/applications/{uuid.uuid4()}"),
 ]
 PUBLIC = {
+    ("GET", "/health"), ("GET", "/api/media/{media_id}"),
     ("GET", "/api/health"), ("POST", "/api/auth/register"), ("POST", "/api/auth/login"),
     ("POST", "/api/auth/verify-register"), ("POST", "/api/auth/verify-login"), ("POST", "/api/auth/resend-code"),
     ("GET", "/api/auth/unsubscribe"), ("GET", "/api/public/stats"), ("GET", "/api/public/config"), ("POST", "/api/public/admin-request"),

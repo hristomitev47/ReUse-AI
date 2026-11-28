@@ -75,15 +75,15 @@ object Net {
 
     val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false; encodeDefaults = true }
 
-    // Сървърът прекъсва AI след 25 s; клиентът чака малко повече, но никога безкрайно.
+    // Щедри таймаути: безплатният Render "спи" и първата заявка може да отнеме около минута.
     internal val client = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(40, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .callTimeout(60, TimeUnit.SECONDS)
+        .connectTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .callTimeout(150, TimeUnit.SECONDS)
         .addInterceptor { chain ->
             val t = token
-            val api = BuildConfig.BASE_URL.toHttpUrl()
+            val api = BuildConfig.API_BASE_URL.toHttpUrl()
             val ours = chain.request().url.host == api.host && chain.request().url.port == api.port
             val req = if (t != null && ours) chain.request().newBuilder().header("Authorization", "Bearer $t").build() else chain.request()
             chain.proceed(req)
@@ -95,20 +95,20 @@ object Net {
         .build()
 
     val api: ApiService = Retrofit.Builder()
-        .baseUrl(BuildConfig.BASE_URL)
+        .baseUrl(BuildConfig.API_BASE_URL)
         .client(client)
         .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
         .build()
         .create(ApiService::class.java)
 
-    fun absoluteUrl(path: String?): String? = path?.let { BuildConfig.BASE_URL.trimEnd('/') + it }
+    fun absoluteUrl(path: String?): String? = path?.let { BuildConfig.API_BASE_URL.trimEnd('/') + it }
 
     /** Превръща всяко изключение в ApiException със смислено съобщение. */
     fun toApiException(e: Throwable): ApiException = when (e) {
         is ApiException -> e
         is HttpException -> parseHttp(e)
         is InterruptedIOException -> ApiException(0, "Сървърът не отговори навреме. Опитай пак.") // вкл. SocketTimeoutException
-        is IOException -> ApiException(0, "Няма връзка със сървъра. Провери дали бекендът работи (start-backend.bat) и опитай пак.")
+        is IOException -> ApiException(0, "Няма връзка със сървъра. Провери интернета и опитай пак след малко.")
         is SerializationException -> ApiException(-1, "Сървърът върна неразбираем отговор.")
         else -> ApiException(-1, "Възникна неочаквана грешка.")
     }

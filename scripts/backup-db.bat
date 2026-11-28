@@ -6,10 +6,10 @@ rem  Backups are AES-256-GCM encrypted (.sql.enc) with BACKUP_ENCRYPTION_KEY fro
 rem  Uploaded photos (backend-python\uploads) are NOT included - copy them separately.
 rem ============================================================
 setlocal
-cd /d "%~dp0"
-set "PY=%~dp0backend-python\.venv\Scripts\python.exe"
+cd /d "%~dp0..\"
+set "PY=%~dp0..\backend-python\.venv\Scripts\python.exe"
 if not exist "%PY%" set "PY=python"
-"%PY%" "%~dp0tools\db_backup.py" backup
+"%PY%" "%~dp0..\scripts\db_backup.py" backup
 set "RC=%errorlevel%"
 if not defined NOPAUSE pause
 exit /b %RC%

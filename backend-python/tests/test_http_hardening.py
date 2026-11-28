@@ -168,7 +168,7 @@ def test_unused_protocol_endpoints_do_not_exist(client, path):
 
 def test_no_websocket_routes_and_handshake_refused(client):
     paths = set(app.openapi()["paths"])
-    assert paths and all(p.startswith("/api/") for p in paths)
+    assert paths and all(p.startswith("/api/") or p == "/health" for p in paths)
     assert not any(type(r).__name__ == "APIWebSocketRoute" for r in app.routes)
     for path in ("/ws", "/api/health", "/uploads/x"):
         with pytest.raises(WebSocketDisconnect) as closed, client.websocket_connect(path):

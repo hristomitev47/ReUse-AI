@@ -34,7 +34,7 @@ def load_key() -> bytes:
     except (binascii.Error, ValueError):
         key = b""
     if len(key) != 32:
-        raise BackupCryptoError("BACKUP_ENCRYPTION_KEY липсва или е невалиден. Пусни: python tools/make_env.py")
+        raise BackupCryptoError("BACKUP_ENCRYPTION_KEY липсва или е невалиден. Пусни: python scripts/make_env.py")
     return key
 
 

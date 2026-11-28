@@ -1,8 +1,8 @@
 import { TimeoutError, TtlCache, errorMessage, fetchWithTimeout, safeJsonParse } from './net'
 
-export const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://127.0.0.1:8000'
+export const API_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? 'http://127.0.0.1:8000'
 
-const TIMEOUT_MS = 25_000
+const TIMEOUT_MS = 60_000 // студен старт в облака
 const EXPORT_TIMEOUT_MS = 60_000
 const cache = new TtlCache(15_000)
 
@@ -60,7 +60,7 @@ async function request<T>(path: string, init: RequestInit, read: (res: Response)
     if (e instanceof ApiError) throw e
     if (e instanceof TimeoutError) throw new ApiError(0, `Сървърът не отговори навреме (${timeoutMs / 1000} s). Опитай пак.`)
     if (e instanceof SyntaxError) throw new ApiError(0, 'Сървърът върна неразбираем отговор.')
-    throw new ApiError(0, `Няма връзка с бекенда (${API_URL}). Стартирай start-backend.bat и натисни „Обнови“.`)
+    throw new ApiError(0, `Няма връзка с бекенда (${API_URL}). Стартирай scripts\\start-backend.bat (или провери облачния адрес) и натисни „Обнови“.`)
   }
 }
 
@@ -120,5 +120,5 @@ export const adminResendCode = async (email: string) =>
   (await api.send<CodeSent>('POST', '/api/auth/resend-code', { email, purpose: 'login' })).resend_after_seconds
 
 // Само пътища към снимки на нашия бекенд: публични (/uploads/) или частни (изискват токена).
-export const publicPhotoUrl = (p: string | null) => (p && p.startsWith('/uploads/') ? `${API_URL}${p}` : null)
+export const publicPhotoUrl = (p: string | null) => (p && (p.startsWith('/uploads/') || p.startsWith('/api/media/')) ? `${API_URL}${p}` : null)
 export const isPrivatePhoto = (p: string | null): p is string => !!p && p.startsWith('/api/scans/')

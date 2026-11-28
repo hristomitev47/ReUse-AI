@@ -50,7 +50,7 @@ test('the Turnstile test key is only a development fallback', () => {
 })
 
 test('policies cover every website route and name the project address', () => {
-  const policies = JSON.parse(readFileSync(new URL('../../shared/policies.json', import.meta.url), 'utf8'))
+  const policies = JSON.parse(readFileSync(new URL('../src/content/policies.json', import.meta.url), 'utf8'))
   assert.equal(policies.contact, CONTACT_EMAIL)
   const ids = policies.documents.map((d: { id: string }) => d.id)
   assert.deepEqual(ids, ['privacy', 'terms', 'refund', 'cookies', 'delete_data'])

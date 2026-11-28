@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, Integer, Numeric, SmallInteger, String, Text, func, text
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, LargeBinary, Index, Integer, Numeric, SmallInteger, String, Text, func, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, validates
 from sqlalchemy.types import TypeDecorator
@@ -289,3 +289,15 @@ class AdminApplication(Base):
     def _index_email(self, _key, value: str) -> str:
         self.email_blind_index = crypto.blind_index(value)
         return value.strip().lower()
+
+
+class MediaBlob(Base):
+    """Снимки в базата (STORAGE_MODE=db). Частните са AES-256-GCM шифротекст."""
+    __tablename__ = "media_blobs"
+    __table_args__ = (Index("idx_media_blobs_user", "user_id"),)
+    id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = _fk("users.id", "CASCADE")
+    is_public: Mapped[bool] = mapped_column(Boolean, default=False)
+    content_type: Mapped[str] = mapped_column(String(40))
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

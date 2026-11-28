@@ -42,7 +42,7 @@ fun LoginScreen(busy: Boolean, error: String?, notice: String?, onLogin: (String
         }
         if (error != null) ErrorBox(error)
         if (notice != null) Text(notice, fontSize = 14.sp, color = ForestSage)
-        if (busy) LoadingState("Влизам…")
+        if (busy) LoadingState("Свързване със сървъра… (първия път може да отнеме до минута)")
         ReField(email, { email = it.take(254) }, "Имейл", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email))
         ReField(password, { password = it.take(72) }, "Парола", password = true, keyboard = KeyboardOptions(keyboardType = KeyboardType.Password))
         ReButton("Вход", onClick = { onLogin(email, password) }, enabled = email.isNotBlank() && password.isNotEmpty(), loading = busy)

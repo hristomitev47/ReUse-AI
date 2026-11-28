@@ -23,7 +23,7 @@ from sqlalchemy.engine import make_url
 BACKEND = Path(__file__).resolve().parent.parent
 ROOT = BACKEND.parent
 sys.path.insert(0, str(BACKEND))
-sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "scripts"))
 
 TEST_DB = "reuse_ai_test"
 LIVE_DATABASE_URL = (
@@ -46,6 +46,11 @@ TEST_ENV = {
     "TURNSTILE_SECRET_KEY": "",
     "TRUST_CLOUDFLARE_HEADERS": "false",
     "CORS_ORIGIN_PATTERNS": "",
+    "STORAGE_MODE": "local",
+    "BREVO_API_KEY": "",
+    "ADMIN_BOOTSTRAP_PASSWORD": "",
+    "RENDER_EXTERNAL_HOSTNAME": "",
+    "RENDER_EXTERNAL_URL": "",
     "JWT_EXPIRE_MINUTES": "60",
     "CORS_ORIGINS": "http://localhost:5173",
     "ALLOWED_HOSTS": "localhost,127.0.0.1,testserver",

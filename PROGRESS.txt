@@ -132,6 +132,16 @@ ReUse AI/
     НЕ е проверено: истински deploy и тунел; release APK.
     НАПОМНЯНЕ: пази копие на ключовете от backend-python\.env; синхронизирай website/ в ../ReUse-AI-Website/.
 
+[11] Чиста структура и облачен режим (28.11.2026)
+    Администраторският имейл вече е reuseai.project@gmail.com (заварен admin@reuseai.bg се преименува при следващия
+    старт; паролата е същата). Старият макет от корена е изтрит; скриптовете са в scripts/; политиките са в
+    website/src/content/. Добавени: render.yaml, Dockerfile, STORAGE_MODE=db (media_blobs), /health, Neon URL-и,
+    BREVO_API_KEY (безплатният Render блокира SMTP), REUSE_CLOUD_API_URL, 60 s таймаути.
+    Проверено: pytest, admin и website build, Android assembleDebug, start-backend/start-website/build-apk/backup-db,
+    симулация на контейнера в production режим върху празна база.
+    НЕ е проверено: истински Render/Neon/Cloudflare, Docker build, Brevo, Gmail SMTP (входът още се проваля),
+    приложението на емулатор след тези промени.
+
 ПРОВЕРЕНО
 ---------
   + Бекенд срещу реален PostgreSQL: схема + seed се прилагат; тествани ~30 заявки (вход, регистрация, профил,

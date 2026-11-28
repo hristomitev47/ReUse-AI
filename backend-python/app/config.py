@@ -3,7 +3,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -21,8 +21,27 @@ class Settings(BaseSettings):
     app_env: Literal["development", "production"] = "development"
 
     database_url: str = "postgresql+psycopg://reuse_ai:reuse_ai_pass@127.0.0.1:5432/reuse_ai"
+    # local: снимките са файлове в uploads/. db: в таблица media_blobs (за облак с временен диск).
+    storage_mode: Literal["local", "db"] = "local"
+    # Ако в базата няма администратор, се създава с ADMIN_CONTACT_EMAIL и тази парола (поне 12 знака).
+    admin_bootstrap_password: SecretStr = SecretStr("")
+    # Имейли през HTTPS (Brevo) за хостинги, които блокират SMTP (напр. безплатния план на Render).
+    brevo_api_key: SecretStr = SecretStr("")
+    # Render ги задава сам.
+    render_external_hostname: str = ""
+    render_external_url: str = ""
+
+    @field_validator("database_url")
+    @classmethod
+    def use_psycopg3(cls, v: str) -> str:
+        """Neon/Render дават postgres:// или postgresql://."""
+        for prefix in ("postgres://", "postgresql://"):
+            if v.startswith(prefix):
+                return "postgresql+psycopg://" + v[len(prefix):]
+        return v
+
     jwt_secret: str = ""
-    # Криптиране в покой — само от .env (tools/make_env.py ги генерира). Загубен ключ = загубени данни.
+    # Криптиране в покой — само от .env (scripts/make_env.py ги генерира). Загубен ключ = загубени данни.
     data_encryption_key: SecretStr = SecretStr("")
     blind_index_key: SecretStr = SecretStr("")
     backup_encryption_key: SecretStr = SecretStr("")
@@ -113,7 +132,8 @@ class Settings(BaseSettings):
 
     @property
     def allowed_hosts_list(self) -> list[str]:
-        return [h.strip() for h in self.allowed_hosts.split(",") if h.strip()]
+        hosts = [h.strip() for h in self.allowed_hosts.split(",") if h.strip()]
+        return hosts + ([self.render_external_hostname] if self.render_external_hostname else [])
 
     @property
     def upload_path(self) -> Path:
@@ -150,8 +170,8 @@ def validate_settings(s: Settings) -> None:
     if s.app_env == "production":
         if s.skip_admin_email_code:
             raise RuntimeError("APP_ENV=production: SKIP_ADMIN_EMAIL_CODE не е позволен.")
-        if not s.smtp_secret:
-            raise RuntimeError("APP_ENV=production: задай SMTP_PASSWORD — без него кодовете не могат да се изпратят.")
+        if not s.smtp_secret and not s.brevo_api_key.get_secret_value():
+            raise RuntimeError("APP_ENV=production: задай SMTP_PASSWORD или BREVO_API_KEY — иначе кодовете не се изпращат.")
 
 
 @lru_cache

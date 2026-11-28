@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid, parseaddr
 
+import httpx
+
 from . import unsubscribe
 from .config import get_settings
 
@@ -69,11 +71,26 @@ def _smtp_send(msg: EmailMessage) -> None:
         smtp.send_message(msg)
 
 
+def _brevo_send(mail: Mail) -> None:
+    """HTTPS вместо SMTP (хостинг с блокирани SMTP портове). Подателят трябва да е потвърден в Brevo."""
+    s = get_settings()
+    name, address = parseaddr(s.email_from)
+    body = {"sender": {"name": name or "ReUse AI", "email": address}, "to": [{"email": mail.to}],
+            "subject": mail.subject, "textContent": mail.text, "htmlContent": mail.html}
+    if mail.reply_to:
+        body["replyTo"] = {"email": mail.reply_to}
+    if mail.unsubscribe_url:
+        body["headers"] = {"List-Unsubscribe": f"<{mail.unsubscribe_url}>", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"}
+    httpx.post("https://api.brevo.com/v3/smtp/email", json=body, timeout=_TIMEOUT,
+               headers={"api-key": s.brevo_api_key.get_secret_value()}).raise_for_status()
+
+
 def dispatch(mail: Mail) -> bool:
     """Връща True само ако SMTP сървърът е приел писмото. Никога не вдига изключение (фонова задача)."""
     s = get_settings()
     local_only = mail.to.rpartition("@")[2].lower() in s.local_only_domains
-    if not s.smtp_secret or local_only:
+    use_api = bool(s.brevo_api_key.get_secret_value())
+    if not (s.smtp_secret or use_api) or local_only:
         reason = "демо домейн" if local_only else "няма SMTP_PASSWORD"
         if s.app_env == "development" and mail.dev_code:
             log.warning("[DEV] Код за %s (%s): %s  — не е изпратен имейл (%s).", mail.to, mail.kind, mail.dev_code, reason)
@@ -81,8 +98,8 @@ def dispatch(mail: Mail) -> bool:
             log.warning("Имейл '%s' до %s не е изпратен (%s).", mail.kind, _mask(mail.to), reason)
         return False
     try:
-        _smtp_send(build_message(mail))
-    except (OSError, smtplib.SMTPException, ValueError) as e:
+        _brevo_send(mail) if use_api else _smtp_send(build_message(mail))
+    except (OSError, smtplib.SMTPException, ValueError, httpx.HTTPError) as e:
         code = getattr(e, "smtp_code", None)
         log.error("Имейл '%s' до %s се провали: %s %s", mail.kind, _mask(mail.to), type(e).__name__, code or "")
         # Само в development: грешна SMTP настройка не бива да заключва локалния вход.
@@ -176,6 +193,9 @@ def admin_application_mail(application) -> Mail:
 def main(argv: list[str]) -> int:
     """python -m app.email_service check   -> само TLS + вход в SMTP (нищо не се изпраща)
     python -m app.email_service test    -> един тестов имейл до ADMIN_CONTACT_EMAIL (собствената поща на проекта)"""
+    import sys
+
+    sys.stdout.reconfigure(errors="replace")  # cp1252 console
     s = get_settings()
     if argv[:1] not in (["check"], ["test"]):
         print(main.__doc__)

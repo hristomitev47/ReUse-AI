@@ -7,13 +7,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy.exc import OperationalError
+from sqlalchemy import text
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .config import get_settings
+from .db import engine
 from .init_db import init_db
 from .middleware import BodyLimitMiddleware, SecurityHeadersMiddleware, security_headers
-from .routers import admin, auth, hub, profile, public, scans
+from .routers import admin, auth, hub, media, profile, public, scans
 
 log = logging.getLogger("reuse_ai")
 settings = get_settings()  # спира със ясно съобщение, ако JWT_SECRET липсва или е слаб
@@ -26,7 +28,7 @@ async def lifespan(_: FastAPI):
     settings.upload_path.mkdir(parents=True, exist_ok=True)
     if not settings.ai_key:
         log.warning("AI зрението НЕ е настроено (липсва API ключ) — /api/scans/analyze ще връща 503.")
-    if not settings.smtp_secret:
+    if not settings.smtp_secret and not settings.brevo_api_key.get_secret_value():
         log.warning("SMTP_PASSWORD е празна — имейли не се изпращат; кодовете се изписват тук, в конзолата.")
     yield
 
@@ -76,6 +78,17 @@ async def unhandled(request: Request, exc: Exception):
                         headers=security_headers(request.url.path))
 
 
+@app.get("/health")
+def health_with_database():
+    """За Render и мониторинг: 200 само ако и базата отговаря."""
+    try:
+        with engine.connect() as con:
+            con.execute(text("SELECT 1"))
+    except SQLAlchemyError:
+        return JSONResponse(status_code=503, content={"status": "database unavailable"})
+    return {"status": "ok", "database": "ok"}
+
+
 @app.get("/api/health")
 def health():
     return {"status": "ok", "ai_configured": bool(settings.ai_key)}
@@ -92,5 +105,5 @@ class PublicUploads(StaticFiles):
 
 
 app.mount("/uploads", PublicUploads(directory=str(settings.upload_path), check_dir=False), name="uploads")
-for r in (auth.router, scans.router, hub.router, profile.router, admin.router, public.router):
+for r in (auth.router, scans.router, hub.router, profile.router, admin.router, public.router, media.router):
     app.include_router(r)

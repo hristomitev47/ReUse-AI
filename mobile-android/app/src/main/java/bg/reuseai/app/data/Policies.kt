@@ -11,7 +11,7 @@ data class PolicySection(val heading: String, val body: List<String>)
 @Serializable
 data class PolicyDocument(val id: String, val title: String, val summary: String, val sections: List<PolicySection>)
 
-/** Същият файл (shared/policies.json), който показва и уебсайтът. */
+/** Същият файл (website/src/content/policies.json), който показва и уебсайтът. */
 @Serializable
 data class Policies(val contact: String, val updated: String, val documents: List<PolicyDocument>) {
     fun document(id: String): PolicyDocument? = documents.firstOrNull { it.id == id }
