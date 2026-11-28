@@ -1,19 +1,28 @@
-"""Имейли през SMTP с TLS (по подразбиране Gmail: reuseai.project@gmail.com).
+"""Имейли от reuseai.project@gmail.com. Три пътя, по ред; следващият се пробва само ако предният се провали:
+  1. EMAIL_WEBHOOK_URL — подписана HTTPS заявка към Google Apps Script (работи и на безплатния Render);
+  2. BREVO_API_KEY     — HTTPS API на Brevo;
+  3. SMTP_PASSWORD     — SMTP с TLS (локално; безплатният Render блокира SMTP).
 
-* Паролата идва само от SMTP_PASSWORD (средата / .env) и никога не се записва в лог.
+* Тайните идват само от средата / .env и никога не се записват в лог.
 * Изпращането става във фонова задача, след HTTP отговора.
-* Без SMTP_PASSWORD (или към демо домейн) НИЩО не се изпраща. Тогава, както и при неуспешно изпращане,
+* Без нито един настроен път (или към демо домейн) НИЩО не се изпраща. Тогава, както и при неуспешно изпращане,
   САМО в development кодът се изписва в конзолата. В production код никога не се логва и не се връща от API-то.
 * Всеки потребителски текст в HTML минава през html.escape (без шаблонен енджин).
 """
+import hashlib
+import hmac
 import html
+import json
 import logging
+import secrets
 import smtplib
 import ssl
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid, parseaddr
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -22,6 +31,23 @@ from .config import get_settings
 
 log = logging.getLogger("reuse_ai.email")
 _TIMEOUT = 15
+_WEBHOOK_TIMEOUT = 30  # Apps Script "загрява" бавно
+_WEBHOOK_HINTS = {
+    "not-configured": "в Apps Script липсва Script property WEBHOOK_SECRET",
+    "bad-signature": "EMAIL_WEBHOOK_SECRET не съвпада с WEBHOOK_SECRET в Apps Script",
+    "stale": "часовникът на сървъра е изместен",
+    "replay": "заявката вече е обработена",
+    "quota": "изчерпан дневен лимит на Gmail",
+    "bad-recipient": "невалиден получател",
+    "bad-request": "стара версия на скрипта — направи New version на deployment-а",
+    "failed": "скриптът гръмна — виж Executions в script.google.com",
+    "login-page": "Web app-ът не е с достъп Anyone (или адресът не завършва на /exec)",
+    "not-json": "адресът не е на Web app-а (върна страница вместо отговор)",
+}
+
+
+class WebhookError(ValueError):
+    """Отказ от уебхука; носи само кратък код от _WEBHOOK_HINTS."""
 
 
 @dataclass(frozen=True)
@@ -93,6 +119,8 @@ def _smtp_send(msg: EmailMessage) -> None:
 
 def explain(error: Exception) -> str:
     """Безопасно за лог обяснение: тип + SMTP код, без съобщения от сървъра и без тайни."""
+    if isinstance(error, WebhookError):
+        return f"WebhookError {error} — {_WEBHOOK_HINTS.get(str(error), 'отказана заявка')}"
     code = getattr(error, "smtp_code", None) or getattr(getattr(error, "response", None), "status_code", None)
     hints = {
         534: "паролата е обикновена, а Gmail иска парола за приложения: myaccount.google.com/apppasswords",
@@ -109,11 +137,11 @@ def explain(error: Exception) -> str:
 def smtp_problems() -> list[str]:
     """Проверки на настройката без да се показва паролата."""
     s = get_settings()
-    if s.brevo_api_key.get_secret_value():
+    if s.email_webhook_url or s.brevo_api_key.get_secret_value():
         return []
     problems, secret = [], s.smtp_secret
     if not secret:
-        return ["SMTP_PASSWORD е празна — имейли не се изпращат."]
+        return ["SMTP_PASSWORD, EMAIL_WEBHOOK_URL и BREVO_API_KEY са празни — имейли не се изпращат."]
     if not s.smtp_user:
         problems.append("SMTP_USER е празен.")
     if "gmail" in s.smtp_host.lower():
@@ -140,29 +168,86 @@ def _brevo_send(mail: Mail) -> None:
                headers={"api-key": s.brevo_api_key.get_secret_value()}).raise_for_status()
 
 
+def _redirect_is_safe(location: str, webhook: str) -> bool:
+    """Apps Script отговаря с 302 към googleusercontent.com. Другаде (напр. вход в Google) не отиваме."""
+    target, origin = urlsplit(location), urlsplit(webhook)
+    if target.scheme == "https" and target.hostname in ("script.googleusercontent.com", "script.google.com"):
+        return True
+    return (target.scheme, target.netloc) == (origin.scheme, origin.netloc)
+
+
+def webhook_request(data: dict) -> dict:
+    """Подписана заявка: {"payload": JSON низ, "signature": HMAC-SHA256 на низа}. ts + nonce пазят от повторение."""
+    s = get_settings()
+    payload = json.dumps({**data, "ts": int(time.time()), "nonce": secrets.token_hex(16)})  # чист ASCII
+    signature = hmac.new(s.webhook_secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
+    response = httpx.post(s.email_webhook_url, json={"payload": payload, "signature": signature}, timeout=_WEBHOOK_TIMEOUT)
+    if response.status_code in (301, 302, 303):  # отговорът се взима с GET; тялото не се праща повторно
+        location = response.headers.get("location", "")
+        if not _redirect_is_safe(location, s.email_webhook_url):
+            raise WebhookError("login-page")
+        response = httpx.get(location, timeout=_WEBHOOK_TIMEOUT)
+    response.raise_for_status()
+    try:
+        reply = response.json()
+    except ValueError:
+        raise WebhookError("not-json") from None
+    if not isinstance(reply, dict) or reply.get("ok") is not True:
+        code = reply.get("error") if isinstance(reply, dict) else None
+        raise WebhookError(code if code in _WEBHOOK_HINTS else "failed")
+    return reply
+
+
+def _webhook_send(mail: Mail) -> None:
+    webhook_request({"action": "send", "to": mail.to, "subject": mail.subject, "text": mail.text, "html": mail.html,
+                     "replyTo": mail.reply_to or ""})
+
+
+def _transports() -> list:
+    s = get_settings()
+    chain = []
+    if s.email_webhook_url:
+        chain.append(("webhook", _webhook_send))
+    if s.brevo_api_key.get_secret_value():
+        chain.append(("brevo", _brevo_send))
+    if s.smtp_secret:
+        chain.append(("smtp", lambda mail: _smtp_send(build_message(mail))))
+    return chain
+
+
+_SEND_ERRORS = (OSError, smtplib.SMTPException, ValueError, httpx.HTTPError)
+
+
 def dispatch(mail: Mail) -> bool:
-    """Връща True само ако SMTP сървърът е приел писмото. Никога не вдига изключение (фонова задача)."""
+    """Връща True само ако някой от пътищата е приел писмото. Никога не вдига изключение (фонова задача)."""
     s = get_settings()
     local_only = mail.to.rpartition("@")[2].lower() in s.local_only_domains
-    use_api = bool(s.brevo_api_key.get_secret_value())
-    if not (s.smtp_secret or use_api) or local_only:
-        reason = "демо домейн" if local_only else "няма SMTP_PASSWORD"
+    chain = _transports()
+    if not chain or local_only:
+        reason = "демо домейн" if local_only else "няма SMTP_PASSWORD, EMAIL_WEBHOOK_URL или BREVO_API_KEY"
         if s.app_env == "development" and mail.dev_code:
             log.warning("[DEV] Код за %s (%s): %s  — не е изпратен имейл (%s).", mail.to, mail.kind, mail.dev_code, reason)
         else:
             log.warning("Имейл '%s' до %s не е изпратен (%s).", mail.kind, _mask(mail.to), reason)
         return False
     try:
-        _brevo_send(mail) if use_api else _smtp_send(build_message(mail))
-    except (OSError, smtplib.SMTPException, ValueError, httpx.HTTPError) as e:
-        log.error("Имейл '%s' до %s се провали: %s", mail.kind, _mask(mail.to), explain(e))
-        # Само в development: грешна SMTP настройка не бива да заключва локалния вход.
-        if s.app_env == "development" and mail.dev_code:
-            log.warning("[DEV] Код за %s (%s): %s  — изпращането се провали, провери SMTP_PASSWORD "
-                        "(за Gmail е нужна 16-знакова парола за приложения).", mail.to, mail.kind, mail.dev_code)
+        build_message(mail)  # една и съща проверка срещу header injection за всички пътища
+    except ValueError as e:
+        log.error("Имейл '%s' е отхвърлен: %s", mail.kind, explain(e))
         return False
-    log.info("Имейл '%s' изпратен до %s.", mail.kind, _mask(mail.to))
-    return True
+    for name, send in chain:
+        try:
+            send(mail)
+        except _SEND_ERRORS as e:
+            log.error("Имейл '%s' до %s се провали (%s): %s", mail.kind, _mask(mail.to), name, explain(e))
+            continue
+        log.info("Имейл '%s' изпратен до %s (%s).", mail.kind, _mask(mail.to), name)
+        return True
+    # Само в development: грешна настройка не бива да заключва локалния вход.
+    if s.app_env == "development" and mail.dev_code:
+        log.warning("[DEV] Код за %s (%s): %s  — изпращането се провали, провери настройката за имейл.",
+                    mail.to, mail.kind, mail.dev_code)
+    return False
 
 
 # ---------------------------------------------------------------- съдържание
@@ -245,7 +330,7 @@ def admin_application_mail(application) -> Mail:
 
 
 def main(argv: list[str]) -> int:
-    """python -m app.email_service check   -> само TLS + вход в SMTP (нищо не се изпраща)
+    """python -m app.email_service check   -> само проверка на уебхука / SMTP входа (нищо не се изпраща)
     python -m app.email_service test    -> един тестов имейл до ADMIN_CONTACT_EMAIL (собствената поща на проекта)"""
     import sys
 
@@ -256,17 +341,23 @@ def main(argv: list[str]) -> int:
         return 2
     for problem in smtp_problems():
         print("[!]", problem)
-    if not s.smtp_secret:
+    chain = [name for name, _ in _transports()]
+    if not chain:
         return 1
+    print("Пътища за изпращане: " + " -> ".join(chain))
     try:
-        with _session():
-            pass
-    except (OSError, smtplib.SMTPException) as e:
-        print(f"SMTP входът се провали: {explain(e)}")
+        if chain[0] == "webhook":
+            left = webhook_request({"action": "ping"}).get("remaining")
+            print(f"OK: уебхукът прие подписа; остават {left} имейла за днес.")
+        elif chain[0] == "smtp":
+            with _session():
+                pass
+            print(f"OK: TLS и вход в {s.smtp_host}:{s.smtp_port} като {s.smtp_user}.")
+    except _SEND_ERRORS as e:
+        print(f"{'SMTP входът' if chain[0] == 'smtp' else 'Уебхукът'} се провали: {explain(e)}")
         return 1
-    print(f"OK: TLS и вход в {s.smtp_host}:{s.smtp_port} като {s.smtp_user}.")
     if argv[0] == "test":
-        text, page = _layout("Тестов имейл", ["SMTP настройката на ReUse AI работи. Не е нужно да правиш нищо."])
+        text, page = _layout("Тестов имейл", ["Изпращането на имейли от ReUse AI работи. Не е нужно да правиш нищо."])
         sent = dispatch(Mail(to=s.admin_contact_email, subject="ReUse AI: тестов имейл", text=text, html=page, kind="test"))
         print(f"Тестовият имейл до {s.admin_contact_email}: {'приет от сървъра' if sent else 'НЕ е изпратен'}")
         return 0 if sent else 1

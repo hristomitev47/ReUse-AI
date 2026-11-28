@@ -2,6 +2,8 @@
 import uuid
 
 import httpx
+import conftest
+import db_target
 import pytest
 from pydantic import SecretStr
 from sqlalchemy import text
@@ -137,3 +139,35 @@ def test_brevo_https_email_path(monkeypatch, settings):
     assert seen["url"] == "https://api.brevo.com/v3/smtp/email" and seen["headers"] == {"api-key": "test-brevo-key"}
     assert seen["json"]["sender"]["email"] == "reuseai.project@gmail.com" and "123456" in seen["json"]["textContent"]
     assert get_settings().admin_contact_email == "reuseai.project@gmail.com"
+
+
+@pytest.mark.parametrize("url, local", [
+    ("postgresql+psycopg://u:p@127.0.0.1:5432/db", True),
+    ("postgresql://u:p@localhost/db", True),
+    ("postgresql://u:p@ep-cool-name.eu-central-1.aws.neon.tech/db?sslmode=require&channel_binding=require", False),
+    ("postgresql+psycopg://u:p@ep-cool-name-pooler.eu-central-1.aws.neon.tech/db", False),
+    ("postgres://u:p@10.1.2.3:5432/db", False),
+])
+def test_cloud_database_is_recognised_and_never_used_by_tests(url, local):
+    assert db_target.is_local(url) is local
+    assert conftest.pick_database(url) == (url if local else conftest.LOCAL_DATABASE_URL)
+
+
+def test_launcher_skips_local_postgres_for_cloud_database():
+    bat = (conftest.ROOT / "scripts/start-backend.bat").read_text(encoding="utf-8")
+    check = bat.index("db_target.py")
+    assert check < bat.index("call :portable_pg") and "if errorlevel 10 goto db_init" in bat
+    assert bat.index("\n:db_init") < bat.index("-m app.init_db")
+
+
+def test_android_launchers_use_the_real_adb_folder_and_the_right_address():
+    scripts = conftest.ROOT / "scripts"
+    with_adb = [p for p in scripts.glob("*.bat") if "adb.exe" in p.read_text(encoding="utf-8")]
+    assert {p.name for p in with_adb} >= {"start-emulator.bat", "start-phone.bat"}
+    for script in with_adb:
+        assert "\\platform-tools\\adb.exe" in script.read_text(encoding="utf-8"), script.name
+    phone = (scripts / "start-phone.bat").read_bytes()
+    assert phone.count(b"\r\n") == phone.count(b"\n"), "cmd.exe needs CRLF"
+    assert b"reverse tcp:8000 tcp:8000" in phone and b"http://127.0.0.1:8000/" in phone and b"10.0.2.2" not in phone
+    network = (conftest.ROOT / "mobile-android/app/src/debug/res/xml/network_security_config.xml").read_text(encoding="utf-8")
+    assert ">127.0.0.1<" in network and ">localhost<" in network

@@ -160,6 +160,22 @@ ReUse AI/
     scripts/start_postgres.ps1 стартира базата отделно от прозореца и възстановява увиснал сървър.
     Проверено: start-backend.bat от спряна база -> /health ok; базата остава след убиване на прозореца.
 
+[15] Neon и истински телефон (28.11.2026)
+    Neon (PostgreSQL 18) е активната база в .env; init_db създаде 16 таблици с демо данните; проверка
+    четене/запис/криптиране 16/16, без останали тестови редове. start-backend.bat пропуска локалния PostgreSQL.
+    Тестовете вече не могат да пипнат облачна база. Нов scripts/start-phone.bat; поправен adb пътят в
+    start-emulator.bat. Xiaomi 17T достига API-то по USB (/health 200).
+    Отворено: инсталацията на телефона чака "Install via USB"; архивът на Neon не работи с pg_dump 16;
+    3 проверки в test_static_audit падат заради localStorage/regex в website (commit e3e41c6).
+
+[16] Подготовка за облак: Render + Neon + APK (28.11.2026)
+    Имейл уебхук (scripts/google-apps-script-email.js) с HMAC подпис; Brevo и SMTP остават резерва.
+    APK: таймаути 75 s, бележка "Свързване със сървъра", build-apk.bat публикува само https и до 25 MiB.
+    Проверено: симулация на контейнера (Python 3.13, STORAGE_MODE=db, production) 23/23; бележката на емулатор.
+    Уебсайт: поправен build (esbuild 0.28), махнат public/_redirects.
+    Отворено: API-то още НЕ е качено; формата за админ в сайта връща 422 (поле phone) и няма Turnstile;
+    в _headers липсват защитните заглавки; 3 проверки в test_static_audit падат от новия сайт.
+
 ПРОВЕРЕНО
 ---------
   + Бекенд срещу реален PostgreSQL: схема + seed се прилагат; тествани ~30 заявки (вход, регистрация, профил,

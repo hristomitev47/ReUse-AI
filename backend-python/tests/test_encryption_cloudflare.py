@@ -250,3 +250,16 @@ def test_cors_patterns(origin, allowed):
 def test_overbroad_cors_patterns_refused(pattern):
     with pytest.raises(RuntimeError):
         validate_settings(Settings(jwt_secret=get_settings().jwt_secret, cors_origin_patterns=pattern))
+
+
+def test_untrusted_proxy_is_reported_once(settings, caplog):
+    from app import ratelimit
+
+    ratelimit._warned_proxies.clear()
+    settings(trust_cloudflare_headers=True, trusted_proxies="10.0.0.0/8")
+    assert client_ip(request("10.2.3.4", **{"cf-connecting-ip": "203.0.113.5"})) == "203.0.113.5"  # проксито на Render
+    assert "TRUSTED_PROXIES" not in caplog.text
+    for _ in range(3):
+        assert client_ip(request("100.64.0.7", **{"cf-connecting-ip": "203.0.113.5"})) == "100.64.0.7"
+    assert caplog.text.count("100.64.0.7") == 1
+    ratelimit._warned_proxies.clear()

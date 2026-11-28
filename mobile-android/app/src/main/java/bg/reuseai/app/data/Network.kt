@@ -76,18 +76,28 @@ object Net {
 
     val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false; encodeDefaults = true }
 
+    /** За бележката "Свързване със сървъра…" (виж ServerWake). */
+    val wake = ServerWake({ android.os.SystemClock.elapsedRealtime() })
+
     // Щедри таймаути: безплатният Render "спи" и първата заявка може да отнеме около минута.
     internal val client = OkHttpClient.Builder()
-        .connectTimeout(60, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
+        .connectTimeout(75, TimeUnit.SECONDS)
+        .readTimeout(75, TimeUnit.SECONDS)
+        .writeTimeout(75, TimeUnit.SECONDS)
         .callTimeout(150, TimeUnit.SECONDS)
         .addInterceptor { chain ->
             val t = token
             val api = BuildConfig.API_BASE_URL.toHttpUrl()
             val ours = chain.request().url.host == api.host && chain.request().url.port == api.port
             val req = if (t != null && ours) chain.request().newBuilder().header("Authorization", "Bearer $t").build() else chain.request()
-            chain.proceed(req)
+            if (!ours) return@addInterceptor chain.proceed(req)
+            wake.requestStarted()
+            var answered = false
+            try {
+                chain.proceed(req).also { answered = true }
+            } finally {
+                wake.requestFinished(answered)
+            }
         }
         .apply {
             // BASIC: само метод и адрес — без заглавки (токен) и тела (пароли).

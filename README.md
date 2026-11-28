@@ -37,17 +37,16 @@ start-all.bat · stop-all.bat · render.yaml · docker-compose.yml
 | `DATABASE_URL` | от Neon |
 | `DATA_ENCRYPTION_KEY`, `BLIND_INDEX_KEY` | по 32 случайни байта в base64 (`python scripts/make_env.py` ги прави в `.env`) |
 | `ADMIN_BOOTSTRAP_PASSWORD` | поне 12 знака; след първия старт я изтрий |
-| `BREVO_API_KEY` или `SMTP_PASSWORD` | за имейлите, виж по-долу |
+| `EMAIL_WEBHOOK_URL`, `EMAIL_WEBHOOK_SECRET` | имейлите по HTTPS, виж по-долу |
 | `GEMINI_API_KEY`, `TURNSTILE_SECRET_KEY`, `CORS_ORIGINS` | AI, защита на формата, адресът на сайта |
 
-> ⚠ **Безплатният Render блокира SMTP** (портове 25/465/587), затова Gmail SMTP не работи там. Или потвърди
-> `reuseai.project@gmail.com` като подател в Brevo и задай `BREVO_API_KEY` (HTTPS), или ползвай платен план с `SMTP_PASSWORD`.
-> Безплатната услуга „заспива“: първата заявка отнема около минута.
+> ⚠ **Безплатният Render блокира SMTP.** Кодовете тръгват от `reuseai.project@gmail.com` през Google Apps Script:
+> инструкциите са в началото на `scripts/google-apps-script-email.js` (лимит около 100 имейла на ден).
+> Резерви: `BREVO_API_KEY`, а локално `SMTP_PASSWORD`. Услугата „заспива“: първата заявка отнема около минута.
 
 Проверка: `https://<услугата>.onrender.com/health` → `200`.
 
-**3. Cloudflare (сайт):** в `website/.env.production` задай `VITE_API_BASE_URL=https://<услугата>.onrender.com`
-и `VITE_TURNSTILE_SITE_KEY=...`, после:
+**3. Cloudflare (сайт):** в `website/.env.production` задай `VITE_API_URL=https://<услугата>.onrender.com`, после:
 ```bash
 cd website && npm run build && npx wrangler deploy
 ```
@@ -64,10 +63,15 @@ cd website && npm run build && npx wrangler deploy
 |---|---|
 | `start-all.bat` | бекенд + админ панел + емулатор (сочи локалния бекенд) |
 | `stop-all.bat` | спира всичко |
+| `scripts\start-phone.bat` | приложението на истински телефон по USB (`nobuild` — само отваря) |
 | `scripts\start-website.bat` | сайтът на <http://localhost:5174> |
-| `scripts\build-apk.bat [URL]` | APK (по подразбиране към облачния адрес) |
+| `scripts\build-apk.bat [URL]` | APK към облака в сайта; `http://` адрес — само локален тест. Не публикувай, ако предупреди |
 | `scripts\backup-db.bat`, `scripts\restore-db.bat` | криптиран архив `backups\*.sql.enc` и възстановяване |
 | `scripts\start-cloudflare-tunnel.bat` | временен HTTPS адрес към локалния API |
+
+**Локално с базата в Neon:** сложи адреса в `DATABASE_URL` — `start-backend.bat` тогава не пуска локален PostgreSQL.
+Render трябва да получи **същите** ключове за криптиране. `backup-db.bat` иска `pg_dump` поне колкото сървъра
+(преносимият е 16, Neon е по-нов) — дотогава разчитай на възстановяването в Neon.
 
 **Админ вход:** `reuseai.project@gmail.com` (същият адрес, който праща кодовете) + паролата от `CREDENTIALS.txt`.
 
@@ -88,7 +92,10 @@ Gmail изисква 16-знакова „парола за приложения
 - **GDPR:** събират се минимум данни; изтриване на профила с всички данни и отписване от имейли.
 - **Проверки:** `pytest`, вкл. истински криптиран архив → възстановяване; `npm test` в `website/` и `admin-electron/`.
 
+Тестовете ползват само PostgreSQL на този компютър (никога Neon):
+
 ```bat
+powershell -ExecutionPolicy Bypass -File scripts\start_postgres.ps1
 cd backend-python
 .venv\Scripts\python -m pip install -r requirements-dev.txt
 .venv\Scripts\python -m pytest tests

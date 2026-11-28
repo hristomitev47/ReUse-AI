@@ -3,7 +3,7 @@ rem ============================================================
 rem  ReUse AI - starts PostgreSQL + the FastAPI backend (port 8000)
 rem  1) creates .venv and installs requirements (again when requirements.txt changes)
 rem  2) creates backend-python\.env with a random JWT_SECRET (first run only)
-rem  3) PostgreSQL, first match wins:
+rem  3) PostgreSQL - skipped when DATABASE_URL is a cloud database (Neon); otherwise first match wins:
 rem       a) already listening on 127.0.0.1:5432  -> used as is
 rem       b) Docker available                     -> docker compose up -d
 rem       c) portable PostgreSQL in .tools\pgsql  -> started from .tools\pgdata
@@ -58,6 +58,9 @@ if errorlevel 1 (
 )
 
 rem ---------- PostgreSQL ----------
+rem A cloud DATABASE_URL (e.g. Neon) needs no local PostgreSQL: db_target.py exits with 10 then.
+"%PY%" "%ROOT%scripts\db_target.py"
+if errorlevel 10 goto db_init
 rem A portable server in .tools\ is handled by the helper: it must ANSWER, and is restarted if it hangs.
 if exist "%PGBIN%\pg_ctl.exe" if exist "%PGDATA%\PG_VERSION" call :portable_pg
 if not defined PG_OK call :pg_up
@@ -80,6 +83,7 @@ if not defined PG_OK (
 )
 
 rem ---------- DB init + API ----------
+:db_init
 cd /d "%BACK%"
 "%PY%" -m app.init_db
 if errorlevel 1 (

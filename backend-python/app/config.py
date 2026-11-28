@@ -2,6 +2,7 @@ import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -27,9 +28,17 @@ class Settings(BaseSettings):
     admin_bootstrap_password: SecretStr = SecretStr("")
     # Имейли през HTTPS (Brevo) за хостинги, които блокират SMTP (напр. безплатния план на Render).
     brevo_api_key: SecretStr = SecretStr("")
+    # Имейли през HTTPS към Google Apps Script на пощата на проекта (scripts/google-apps-script-email.js).
+    email_webhook_url: str = ""
+    email_webhook_secret: SecretStr = SecretStr("")
     # Render ги задава сам.
     render_external_hostname: str = ""
     render_external_url: str = ""
+
+    @field_validator("email_webhook_url")
+    @classmethod
+    def trim_url(cls, v: str) -> str:
+        return v.strip()
 
     @field_validator("database_url")
     @classmethod
@@ -115,6 +124,10 @@ class Settings(BaseSettings):
         return "".join(value.split())
 
     @property
+    def webhook_secret(self) -> str:
+        return self.email_webhook_secret.get_secret_value().strip()
+
+    @property
     def local_only_domains(self) -> set[str]:
         return {d.strip().lower() for d in self.local_only_email_domains.split(",") if d.strip()}
 
@@ -167,13 +180,21 @@ def validate_settings(s: Settings) -> None:
         host = pattern.removeprefix("https://")
         if not pattern.startswith("https://") or host.count("*") != 1 or not host.startswith("*.") or "." not in host[2:]:
             raise RuntimeError(f"CORS_ORIGIN_PATTERNS: невалиден шаблон '{pattern}' (пример: https://*.pages.dev).")
+    if s.email_webhook_url:
+        url = urlsplit(s.email_webhook_url)
+        local_test = s.app_env == "development" and url.scheme == "http" and url.hostname in ("127.0.0.1", "localhost")
+        if not url.hostname or not (url.scheme == "https" or local_test):
+            raise RuntimeError("EMAIL_WEBHOOK_URL трябва да е https://... (адресът на Apps Script, завършващ на /exec).")
+        if len(s.webhook_secret) < 32:
+            raise RuntimeError("EMAIL_WEBHOOK_SECRET липсва или е под 32 знака.")
     if s.app_env == "production" and "reuse_ai_pass" in s.database_url:
         raise RuntimeError("APP_ENV=production: смени паролата по подразбиране в DATABASE_URL.")
     if s.app_env == "production":
         if s.skip_admin_email_code:
             raise RuntimeError("APP_ENV=production: SKIP_ADMIN_EMAIL_CODE не е позволен.")
-        if not s.smtp_secret and not s.brevo_api_key.get_secret_value():
-            raise RuntimeError("APP_ENV=production: задай SMTP_PASSWORD или BREVO_API_KEY — иначе кодовете не се изпращат.")
+        if not (s.email_webhook_url or s.brevo_api_key.get_secret_value() or s.smtp_secret):
+            raise RuntimeError("APP_ENV=production: задай EMAIL_WEBHOOK_URL, BREVO_API_KEY или SMTP_PASSWORD — "
+                               "иначе кодовете не се изпращат.")
 
 
 @lru_cache

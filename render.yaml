@@ -3,7 +3,7 @@ services:
   - type: web
     name: reuse-ai-api
     runtime: docker
-    plan: free   # NOTE: free blocks SMTP - set BREVO_API_KEY, or use a paid plan for Gmail SMTP
+    plan: free   # NOTE: free blocks SMTP - set EMAIL_WEBHOOK_URL + EMAIL_WEBHOOK_SECRET (or BREVO_API_KEY)
     dockerfilePath: ./backend-python/Dockerfile
     dockerContext: .
     healthCheckPath: /health
@@ -17,7 +17,8 @@ services:
       - { key: DATA_ENCRYPTION_KEY, sync: false }   # 32 random bytes, base64 (python scripts/make_env.py)
       - { key: BLIND_INDEX_KEY, sync: false }
       - { key: ADMIN_BOOTSTRAP_PASSWORD, sync: false }
-      - { key: SMTP_PASSWORD, sync: false }
+      - { key: EMAIL_WEBHOOK_URL, sync: false }      # the Apps Script "Web app URL" ending in /exec
+      - { key: EMAIL_WEBHOOK_SECRET, sync: false }   # same value as WEBHOOK_SECRET in Apps Script
       - { key: BREVO_API_KEY, sync: false }
       - { key: GEMINI_API_KEY, sync: false }
       - { key: TURNSTILE_SECRET_KEY, sync: false }

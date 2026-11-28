@@ -15,12 +15,16 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import bg.reuseai.app.data.Net
@@ -54,6 +59,7 @@ import bg.reuseai.app.ui.theme.Linen
 import bg.reuseai.app.ui.theme.ReUseTheme
 import bg.reuseai.app.ui.theme.TextMuted
 import bg.reuseai.app.ui.theme.TextPrimary
+import kotlinx.coroutines.delay
 import java.io.File
 import java.util.UUID
 
@@ -64,7 +70,34 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Снимките минават през нашия клиент (с токена) и не се записват некриптирани на диска.
         Coil.setImageLoader(ImageLoader.Builder(applicationContext).okHttpClient { Net.client }.diskCache(null).build())
-        setContent { ReUseTheme(dark = vm.darkTheme) { Root(vm) } }
+        setContent {
+            ReUseTheme(dark = vm.darkTheme) {
+                Box(Modifier.fillMaxSize()) {
+                    Root(vm)
+                    if (!vm.booting) ServerWakeNote(Modifier.align(Alignment.TopCenter)) // при старт текстът вече е на екрана
+                }
+            }
+        }
+    }
+}
+
+/** Появява се, само ако сървърът не отговори до 2 секунди (напр. "спящ" Render). */
+@Composable
+private fun ServerWakeNote(modifier: Modifier) {
+    val waiting by Net.wake.waiting.collectAsState()
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(waiting) {
+        if (waiting) delay(2_000)
+        visible = waiting
+    }
+    if (visible) {
+        Column(
+            modifier.statusBarsPadding().padding(12.dp).background(ForestSage, RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("Свързване със сървъра…", color = Linen)
+            Text("Първото свързване може да отнеме до минута.", color = Linen, textAlign = TextAlign.Center)
+        }
     }
 }
 
@@ -77,6 +110,7 @@ private fun Root(vm: AppViewModel) {
                 Mascot(120.dp)
                 CircularProgressIndicator(color = ForestSage)
                 Text("Свързване със сървъра…", color = TextMuted)
+                Text("Първото свързване може да отнеме до минута.", color = TextMuted)
             }
         }
         profile == null && vm.bootError != null -> AuthScaffold {

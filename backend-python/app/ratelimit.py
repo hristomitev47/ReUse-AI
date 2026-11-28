@@ -3,6 +3,7 @@
 Важи за ЕДИН процес. При няколко инстанции/воркъри трябва общо хранилище (напр. Redis).
 """
 import ipaddress
+import logging
 import math
 import threading
 import time
@@ -15,6 +16,8 @@ from .deps import get_current_user
 from .models import User
 
 _MAX_KEYS = 20_000
+log = logging.getLogger("reuse_ai.ratelimit")
+_warned_proxies: set[str] = set()
 
 
 class SlidingWindowLimiter:
@@ -92,6 +95,11 @@ def client_ip(request: Request) -> str:
     """X-Forwarded-For се чете САМО ако директният клиент е в TRUSTED_PROXIES. X-Real-IP не се ползва."""
     peer = request.client.host if request.client else "unknown"
     networks = _networks()
+    if (get_settings().trust_cloudflare_headers and request.headers.get("cf-connecting-ip") and not from_local_proxy(peer)
+            and not _warned_proxies):
+        _warned_proxies.add(peer)  # веднъж: иначе всички клиенти зад това прокси тихо делят един лимит
+        log.warning("CF-Connecting-IP идва от %s, който не е в TRUSTED_PROXIES. Ако това е проксито на хостинга, "
+                    "добави мрежата му — сега всички клиенти зад него делят едни лимити.", peer)
     if get_settings().trust_cloudflare_headers and from_local_proxy(peer):
         # cloudflared се свързва локално и Cloudflare презаписва тази заглавка. От друг адрес не се слуша.
         connecting = request.headers.get("cf-connecting-ip", "").strip()

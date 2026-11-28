@@ -25,12 +25,18 @@ ROOT = BACKEND.parent
 sys.path.insert(0, str(BACKEND))
 sys.path.insert(0, str(ROOT / "scripts"))
 
+from db_target import is_local  # noqa: E402
+
 TEST_DB = "reuse_ai_test"
-LIVE_DATABASE_URL = (
-    os.environ.get("DATABASE_URL")
-    or dotenv_values(BACKEND / ".env").get("DATABASE_URL")
-    or "postgresql+psycopg://reuse_ai:reuse_ai_pass@127.0.0.1:5432/reuse_ai"
-)
+LOCAL_DATABASE_URL = "postgresql+psycopg://reuse_ai:reuse_ai_pass@127.0.0.1:5432/reuse_ai"
+
+
+def pick_database(configured: str | None) -> str:
+    """Тестовете създават и трият бази: само на PostgreSQL на този компютър, никога в облака (Neon)."""
+    return configured if configured and is_local(configured) else LOCAL_DATABASE_URL
+
+
+LIVE_DATABASE_URL = pick_database(os.environ.get("DATABASE_URL") or dotenv_values(BACKEND / ".env").get("DATABASE_URL"))
 _live = make_url(LIVE_DATABASE_URL)
 TEST_DATABASE_URL = _live.set(database=TEST_DB).render_as_string(hide_password=False)
 UPLOAD_DIR = Path(tempfile.mkdtemp(prefix="reuse_ai_uploads_"))
@@ -48,6 +54,8 @@ TEST_ENV = {
     "CORS_ORIGIN_PATTERNS": "",
     "STORAGE_MODE": "local",
     "BREVO_API_KEY": "",
+    "EMAIL_WEBHOOK_URL": "",
+    "EMAIL_WEBHOOK_SECRET": "",
     "ADMIN_BOOTSTRAP_PASSWORD": "",
     "RENDER_EXTERNAL_HOSTNAME": "",
     "RENDER_EXTERNAL_URL": "",

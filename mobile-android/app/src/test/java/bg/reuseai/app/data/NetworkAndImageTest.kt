@@ -26,9 +26,9 @@ class NetworkAndImageTest {
     @Test
     fun timeoutsAreExplicitAndBounded() {
         val client: OkHttpClient = Net.client
-        assertEquals(60_000, client.connectTimeoutMillis)
-        assertEquals(60_000, client.readTimeoutMillis)
-        assertEquals(60_000, client.writeTimeoutMillis)
+        assertEquals(75_000, client.connectTimeoutMillis)
+        assertEquals(75_000, client.readTimeoutMillis)
+        assertEquals(75_000, client.writeTimeoutMillis)
         assertEquals(150_000, client.callTimeoutMillis)
     }
 

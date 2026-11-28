@@ -12,7 +12,7 @@ set "SDK=%ANDROID_HOME%"
 if "%SDK%"=="" set "SDK=%ANDROID_SDK_ROOT%"
 if "%SDK%"=="" set "SDK=%LOCALAPPDATA%\Android\Sdk"
 set "EMU=%SDK%\emulator\emulator.exe"
-set "ADB=%SDK%\platform-scripts\adb.exe"
+set "ADB=%SDK%\platform-tools\adb.exe"
 if not exist "%EMU%" (
   echo [ERROR] emulator.exe not found in "%SDK%". Set ANDROID_HOME.
   pause
