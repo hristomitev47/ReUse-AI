@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from . import email_service
 from .config import get_settings
 from .db import engine
 from .init_db import init_db
@@ -29,8 +30,8 @@ async def lifespan(_: FastAPI):
     settings.upload_path.mkdir(parents=True, exist_ok=True)
     if not settings.ai_key:
         log.warning("AI зрението НЕ е настроено (липсва API ключ) — /api/scans/analyze ще връща 503.")
-    if not settings.smtp_secret and not settings.brevo_api_key.get_secret_value():
-        log.warning("SMTP_PASSWORD е празна — имейли не се изпращат; кодовете се изписват тук, в конзолата.")
+    for problem in email_service.smtp_problems():
+        log.warning("ИМЕЙЛ: %s", problem)
     yield
 
 

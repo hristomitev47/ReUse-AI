@@ -110,8 +110,9 @@ class Settings(BaseSettings):
 
     @property
     def smtp_secret(self) -> str:
-        # Google показва паролата за приложения на групи с интервали — приемаме я и така.
-        return self.smtp_password.get_secret_value().replace(" ", "")
+        # Google показва паролата на групи с интервали, а често се поставя и в кавички — махаме и двете.
+        value = self.smtp_password.get_secret_value().strip().strip("\"'")
+        return "".join(value.split())
 
     @property
     def local_only_domains(self) -> set[str]:

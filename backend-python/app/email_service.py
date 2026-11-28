@@ -10,6 +10,7 @@ import html
 import logging
 import smtplib
 import ssl
+from contextlib import contextmanager
 from dataclasses import dataclass
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid, parseaddr
@@ -20,7 +21,7 @@ from . import unsubscribe
 from .config import get_settings
 
 log = logging.getLogger("reuse_ai.email")
-_TIMEOUT = 20
+_TIMEOUT = 15
 
 
 @dataclass(frozen=True)
@@ -57,18 +58,72 @@ def build_message(mail: Mail) -> EmailMessage:
     return msg
 
 
-def _smtp_send(msg: EmailMessage) -> None:
+def _authenticate(smtp: smtplib.SMTP) -> None:
+    """Един механизъм (AUTH PLAIN). smtp.login() опитва още след отказ, Gmail затваря връзката и истинският код
+    (напр. 534 / 535) се губи зад "SMTPServerDisconnected"."""
+    s = get_settings()
+    smtp.user, smtp.password = s.smtp_user, s.smtp_secret
+    smtp.auth("PLAIN", smtp.auth_plain)
+
+
+@contextmanager
+def _session():
+    """Криптирана и удостоверена SMTP сесия: 465 = TLS от самото начало, иначе STARTTLS."""
     s = get_settings()
     context = ssl.create_default_context()  # проверява сертификата и името на сървъра
     if s.smtp_port == 465:
-        with smtplib.SMTP_SSL(s.smtp_host, s.smtp_port, timeout=_TIMEOUT, context=context) as smtp:
-            smtp.login(s.smtp_user, s.smtp_secret)
-            smtp.send_message(msg)
+        with smtplib.SMTP_SSL(s.smtp_host, 465, timeout=_TIMEOUT, context=context) as smtp:
+            smtp.ehlo()
+            _authenticate(smtp)
+            yield smtp
         return
     with smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=_TIMEOUT) as smtp:
-        smtp.starttls(context=context)  # ако сървърът не поддържа TLS -> грешка, не изпращаме открито
-        smtp.login(s.smtp_user, s.smtp_secret)
-        smtp.send_message(msg)
+        smtp.ehlo()
+        smtp.starttls(context=context)  # без TLS -> грешка; паролата никога не тръгва открито
+        smtp.ehlo()
+        _authenticate(smtp)
+        yield smtp
+
+
+def _smtp_send(msg: EmailMessage) -> None:
+    with _session() as smtp:
+        # Пликът носи само голия адрес; "Име <адрес>" остава в заглавката From.
+        smtp.send_message(msg, from_addr=get_settings().smtp_user, to_addrs=[parseaddr(msg["To"])[1]])
+
+
+def explain(error: Exception) -> str:
+    """Безопасно за лог обяснение: тип + SMTP код, без съобщения от сървъра и без тайни."""
+    code = getattr(error, "smtp_code", None) or getattr(getattr(error, "response", None), "status_code", None)
+    hints = {
+        534: "паролата е обикновена, а Gmail иска парола за приложения: myaccount.google.com/apppasswords",
+        535: "грешен имейл или парола за приложения (създай нова за SMTP_USER)",
+        550: "получателят или подателят е отхвърлен",
+        401: "невалиден BREVO_API_KEY",
+    }
+    hint = hints.get(code, "")
+    if isinstance(error, TimeoutError):
+        hint = "изтече времето: порт 587/465 е блокиран (защитна стена или хостинг като безплатния Render)"
+    return " ".join(str(part) for part in (type(error).__name__, code or "", f"— {hint}" if hint else "") if part)
+
+
+def smtp_problems() -> list[str]:
+    """Проверки на настройката без да се показва паролата."""
+    s = get_settings()
+    if s.brevo_api_key.get_secret_value():
+        return []
+    problems, secret = [], s.smtp_secret
+    if not secret:
+        return ["SMTP_PASSWORD е празна — имейли не се изпращат."]
+    if not s.smtp_user:
+        problems.append("SMTP_USER е празен.")
+    if "gmail" in s.smtp_host.lower():
+        if not (len(secret) == 16 and secret.isascii() and secret.isalpha() and secret.islower()):
+            found = f"сега е с {len(secret)} знака" if len(secret) != 16 else "сега съдържа не само малки букви"
+            problems.append(f"SMTP_PASSWORD не прилича на Gmail парола за приложения (тя е точно 16 малки латински букви; "
+                            f"{found}). Създай я на myaccount.google.com/apppasswords за {s.smtp_user}.")
+        if parseaddr(s.email_from)[1].lower() != s.smtp_user.lower():
+            problems.append("EMAIL_FROM е различен адрес от SMTP_USER — Gmail ще го замени или откаже.")
+    return problems
 
 
 def _brevo_send(mail: Mail) -> None:
@@ -100,8 +155,7 @@ def dispatch(mail: Mail) -> bool:
     try:
         _brevo_send(mail) if use_api else _smtp_send(build_message(mail))
     except (OSError, smtplib.SMTPException, ValueError, httpx.HTTPError) as e:
-        code = getattr(e, "smtp_code", None)
-        log.error("Имейл '%s' до %s се провали: %s %s", mail.kind, _mask(mail.to), type(e).__name__, code or "")
+        log.error("Имейл '%s' до %s се провали: %s", mail.kind, _mask(mail.to), explain(e))
         # Само в development: грешна SMTP настройка не бива да заключва локалния вход.
         if s.app_env == "development" and mail.dev_code:
             log.warning("[DEV] Код за %s (%s): %s  — изпращането се провали, провери SMTP_PASSWORD "
@@ -200,15 +254,15 @@ def main(argv: list[str]) -> int:
     if argv[:1] not in (["check"], ["test"]):
         print(main.__doc__)
         return 2
+    for problem in smtp_problems():
+        print("[!]", problem)
     if not s.smtp_secret:
-        print("SMTP_PASSWORD е празна в backend-python/.env.")
         return 1
     try:
-        with smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=_TIMEOUT) as smtp:
-            smtp.starttls(context=ssl.create_default_context())
-            smtp.login(s.smtp_user, s.smtp_secret)
+        with _session():
+            pass
     except (OSError, smtplib.SMTPException) as e:
-        print(f"SMTP входът се провали: {type(e).__name__} {getattr(e, 'smtp_code', '')}")
+        print(f"SMTP входът се провали: {explain(e)}")
         return 1
     print(f"OK: TLS и вход в {s.smtp_host}:{s.smtp_port} като {s.smtp_user}.")
     if argv[0] == "test":

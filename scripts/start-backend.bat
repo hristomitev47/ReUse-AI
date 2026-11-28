@@ -58,7 +58,9 @@ if errorlevel 1 (
 )
 
 rem ---------- PostgreSQL ----------
-call :pg_up
+rem A portable server in .tools\ is handled by the helper: it must ANSWER, and is restarted if it hangs.
+if exist "%PGBIN%\pg_ctl.exe" if exist "%PGDATA%\PG_VERSION" call :portable_pg
+if not defined PG_OK call :pg_up
 if not defined PG_OK (
   where docker >nul 2>nul
   if not errorlevel 1 (
@@ -67,7 +69,6 @@ if not defined PG_OK (
     call :wait_pg
   )
 )
-if not defined PG_OK if exist "%PGBIN%\pg_ctl.exe" call :portable_pg
 if not defined PG_OK (
   echo.
   echo [ERROR] PostgreSQL is not available on 127.0.0.1:5432. Options:
@@ -111,10 +112,9 @@ for /l %%i in (1,1,30) do (
 exit /b 0
 
 :portable_pg
-echo [*] Starting portable PostgreSQL...
-"%PGBIN%\pg_ctl.exe" -D "%PGDATA%" -l "%ROOT%.tools\pg.log" -w start >nul
-call :wait_pg
-if not defined PG_OK exit /b 0
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\scripts\start_postgres.ps1"
+if errorlevel 1 exit /b 0
+set "PG_OK=1"
 set "PGPASSWORD=reuse_ai_pass"
 "%PGBIN%\psql.exe" -h 127.0.0.1 -U reuse_ai -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='reuse_ai'" | findstr 1 >nul
 if errorlevel 1 (

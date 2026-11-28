@@ -312,14 +312,20 @@ class FakeSMTP:
     def __exit__(self, *_):
         return False
 
+    def ehlo(self):
+        self.log.append(("ehlo",))
+
+    def auth(self, mechanism, authobject):
+        self.log.append(("auth", mechanism, self.user, self.password))
+
+    def auth_plain(self, challenge=None):
+        return ""
+
     def starttls(self, context):
         self.log.append(("starttls", context.verify_mode, context.check_hostname))
 
-    def login(self, user, password):
-        self.log.append(("login", user, password))
-
-    def send_message(self, message):
-        self.log.append(("send", message))
+    def send_message(self, message, from_addr, to_addrs):
+        self.log.append(("send", message, from_addr, to_addrs))
 
 
 @pytest.fixture
@@ -337,16 +343,43 @@ def test_smtp_uses_verified_tls_and_the_project_address(smtp, caplog):
     caplog.set_level("DEBUG")
     assert REAL_DISPATCH(email_service.code_mail("someone@real-domain.test", "login", "123456")) is True
     steps = [s[0] for s in smtp]
-    assert steps == ["connect", "starttls", "login", "send"]  # TLS ПРЕДИ паролата
-    assert smtp[0][1:3] == ("smtp.gmail.com", 587) and smtp[0][3] > 0
-    assert smtp[1][1] == ssl.CERT_REQUIRED and smtp[1][2] is True
-    assert smtp[2][1:] == (PROJECT_EMAIL, "abcdefghijklmnop")
-    message = smtp[3][1]
+    assert steps == ["connect", "ehlo", "starttls", "ehlo", "auth", "send"]  # TLS ПРЕДИ паролата
+    assert smtp[0][1:] == ("smtp.gmail.com", 587, 15)
+    assert smtp[2][1] == ssl.CERT_REQUIRED and smtp[2][2] is True
+    assert smtp[4][1:] == ("PLAIN", PROJECT_EMAIL, "abcdefghijklmnop")
+    message = smtp[5][1]
+    assert smtp[5][2:] == (PROJECT_EMAIL, ["someone@real-domain.test"])  # гол адрес в плика
+    assert "вход" in str(message["Subject"]) and message.as_bytes().isascii()  # кирилицата е коректно кодирана
     assert PROJECT_EMAIL in message["From"] and message["To"] == "someone@real-domain.test"
     assert message.get_body(("plain",)).get_content().count("123456") == 1
     assert "123456" in message.get_body(("html",)).get_content()
     assert message["List-Unsubscribe"] is None  # транзакционен имейл
     assert "abcd" not in caplog.text and "123456" not in caplog.text
+
+
+@pytest.mark.parametrize("raw", ['abcd efgh ijkl mnop', '"abcdefghijklmnop"', "'abcd efgh ijkl mnop'", "  abcdefghijklmnop\t "])
+def test_password_is_cleaned_of_spaces_and_quotes(settings, raw):
+    from pydantic import SecretStr
+
+    assert settings(smtp_password=SecretStr(raw)).smtp_secret == "abcdefghijklmnop"
+    settings(smtp_host="smtp.gmail.com")
+    assert email_service.smtp_problems() == []
+
+
+@pytest.mark.parametrize("raw", ["", "MyRealPass123!ab", "short", "ABCDEFGHIJKLMNOP"])
+def test_wrong_looking_password_is_reported_without_showing_it(settings, raw):
+    from pydantic import SecretStr
+
+    settings(smtp_password=SecretStr(raw), smtp_host="smtp.gmail.com")
+    problems = " ".join(email_service.smtp_problems())
+    assert problems and (not raw or raw not in problems)
+
+
+def test_port_465_uses_implicit_tls(smtp, monkeypatch, settings):
+    monkeypatch.setattr(email_service.smtplib, "SMTP_SSL", FakeSMTP)
+    settings(smtp_port=465)
+    assert REAL_DISPATCH(email_service.code_mail("a@real-domain.test", "login", "123456")) is True
+    assert [s[0] for s in smtp] == ["connect", "ehlo", "auth", "send"]
 
 
 def test_nothing_is_sent_to_demo_domains(smtp):
@@ -368,14 +401,14 @@ def test_without_password_the_code_goes_to_the_console_only_in_development(monke
 
 @pytest.mark.parametrize("env,code_in_log", [("development", True), ("production", False)])
 def test_smtp_failure_is_logged_without_secrets_and_never_raises(smtp, monkeypatch, caplog, settings, env, code_in_log):
-    def refuse(self, user, password):
-        raise smtplib.SMTPAuthenticationError(535, b"bad credentials " + password.encode())
+    def refuse(self, mechanism, authobject):
+        raise smtplib.SMTPAuthenticationError(534, b"app password required " + self.password.encode())
 
-    monkeypatch.setattr(FakeSMTP, "login", refuse)
+    monkeypatch.setattr(FakeSMTP, "auth", refuse)
     settings(app_env=env)
     caplog.set_level("DEBUG")
     assert REAL_DISPATCH(email_service.code_mail("a@real-domain.test", "login", "123456")) is False
-    assert "535" in caplog.text and "abcdefgh" not in caplog.text
+    assert "534" in caplog.text and "apppasswords" in caplog.text and "abcdefgh" not in caplog.text
     assert ("123456" in caplog.text) is code_in_log  # паролата никога; кодът само локално
 
 
