@@ -30,7 +30,7 @@ async def lifespan(_: FastAPI):
     settings.upload_path.mkdir(parents=True, exist_ok=True)
     if not settings.ai_key:
         log.warning("AI зрението НЕ е настроено (липсва API ключ) — /api/scans/analyze ще връща 503.")
-    for problem in email_service.smtp_problems():
+    for problem in email_service.startup_report():
         log.warning("ИМЕЙЛ: %s", problem)
     yield
 

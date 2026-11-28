@@ -154,6 +154,16 @@ def smtp_problems() -> list[str]:
     return problems
 
 
+def startup_report() -> list[str]:
+    """Редове за лога при старт: кои пътища за имейл вижда сървърът (без стойности и тайни)."""
+    names = [name for name, _ in _transports()]
+    lines = [f"пътища за изпращане: {' -> '.join(names) or 'НЯМА'}"]
+    if names == ["smtp"] and get_settings().render_external_hostname:
+        lines.append("на Render само SMTP: безплатният план блокира портове 25/465/587 и кодовете няма да пристигат. "
+                     "Задай EMAIL_WEBHOOK_URL и EMAIL_WEBHOOK_SECRET (или BREVO_API_KEY).")
+    return lines + smtp_problems()
+
+
 def _brevo_send(mail: Mail) -> None:
     """HTTPS вместо SMTP (хостинг с блокирани SMTP портове). Подателят трябва да е потвърден в Brevo."""
     s = get_settings()

@@ -151,3 +151,13 @@ def test_unsafe_webhook_settings_stop_the_start(changes):
 def test_script_holds_no_secret():
     source = SCRIPT.read_text(encoding="utf-8")
     assert "getProperty('WEBHOOK_SECRET')" in source and "computeHmacSha256Signature(text, secret, Utilities.Charset.UTF_8)" in source
+
+
+def test_startup_log_names_the_mail_paths_and_warns_about_smtp_on_render(settings):
+    password = "abcdefghijklmnop"
+    settings(smtp_password=SecretStr(password), smtp_host="smtp.gmail.com", render_external_hostname="x.onrender.com")
+    text = " ".join(email_service.startup_report())
+    assert "smtp" in text and "EMAIL_WEBHOOK_URL" in text and password not in text
+    settings(email_webhook_url="https://script.google.com/macros/s/x/exec", email_webhook_secret=SecretStr(SECRET))
+    text = " ".join(email_service.startup_report())
+    assert "webhook -> smtp" in text and "Render" not in text and SECRET not in text and "script.google.com" not in text
