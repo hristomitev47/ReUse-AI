@@ -1,6 +1,5 @@
 package bg.reuseai.app.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,6 +46,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
@@ -121,11 +122,16 @@ fun AuthScaffold(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 fun AppBottomBar(active: Tab, onSelect: (Tab) -> Unit) {
+    val divider = Border
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(CardSurface)
-            .border(BorderStroke(1.dp, Border))
+            // drawBehind: линията остава под бутона „Снимай“, а не върху него.
+            .drawBehind {
+                val stroke = 1.dp.toPx()
+                drawLine(divider, Offset(0f, stroke / 2), Offset(size.width, stroke / 2), stroke)
+            }
             .navigationBarsPadding()
             .padding(horizontal = 6.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceAround,
@@ -144,7 +150,7 @@ fun AppBottomBar(active: Tab, onSelect: (Tab) -> Unit) {
                             .size(56.dp)
                             .clip(CircleShape)
                             .background(ForestSage)
-                            .border(4.dp, Linen, CircleShape),
+                            .border(4.dp, CardSurface, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) { Icon(tab.icon, null, tint = CardSurface, modifier = Modifier.size(26.dp)) }
                     Text(tab.label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = ForestSage, modifier = Modifier.offset(y = (-14).dp))
